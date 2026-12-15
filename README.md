@@ -35,7 +35,7 @@ mainstream harnesses do not:
 ```bash
 uv sync
 uv run python scripts/dev_setup.py  # macOS: clears the hidden flag uv puts on .pth files
-uv run python -m pytest -q          # 151 tests, no network
+uv run python -m pytest -q          # 699 tests, no network
 
 # interactive session (needs a tty): ask, follow up, /help, /model, /quit
 uv run python -m aiden tui
