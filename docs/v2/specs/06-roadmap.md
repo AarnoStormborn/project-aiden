@@ -29,7 +29,9 @@ can be imported later if wanted.
 | M7 | Re-run, fork, side-by-side compare | two traces compared, first difference marked |
 | M8 | First published comparison | both benchmarks run, with set size and cost |
 
-`aiden` is usable from the command line after M2 and as an app after M3. The trace store exists from
+`aiden` is usable from the command line after M2 and as an app after M3.
+
+**Hands-on testing (decided 19 Dec 2026).** No interactive chat client before the app. Until M3, M1 and M2 are checked by scripted runs, replay tests and benchmark runs; you first chat with Aiden in the desktop app. An early `aiden chat` was offered and declined. The trace store exists from
 M1, so every early session is already there when the trace page arrives.
 
 ```
