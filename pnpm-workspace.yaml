@@ -1,6 +1,8 @@
 packages:
   - "packages/*"
   - "spikes/*"
-# protobufjs (pulled in by pi-ai) has a postinstall we do not need; stating it keeps `pnpm install` quiet.
+# Packages with install scripts we do not run: protobufjs (pulled in by pi-ai) and esbuild (its platform
+# binary arrives as an optional dependency, so the script is not needed). Stating it keeps `pnpm install` quiet.
 allowBuilds:
+  esbuild: false
   protobufjs: false

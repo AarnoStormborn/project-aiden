@@ -1,0 +1,21 @@
+{
+  "name": "@aiden/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12"
+  },
+  "dependencies": {
+    "@aiden/protocol": "workspace:*",
+    "@anthropic-ai/sandbox-runtime": "0.0.83",
+    "@earendil-works/pi-ai": "1.10.0",
+    "zod": "4.6.7"
+  }
+}

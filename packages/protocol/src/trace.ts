@@ -34,9 +34,9 @@ export const recordData = {
     skills: z.array(z.object({ id: z.string(), hash })).default([]),
     learnings: z.array(z.object({ id: z.string(), version: z.number().int(), hash })).default([]),
   }),
-  "turn.start": z.object({ input: z.string(), attachmentRefs: z.array(hash).default([]) }),
+  "turn.start": z.object({ input: z.string(), attachmentRefs: z.array(hash).default([]), messageRef: hash.optional() }),
   "turn.end": z.object({
-    status: z.enum(["done", "interrupted", "error", "limit"]),
+    status: z.enum(["done", "interrupted", "error", "limit"]), message: z.string().optional(),
     stopReason: z.string(), snapshotBefore: z.string().optional(), snapshotAfter: z.string().optional(),
   }),
   "llm.start": z.object({
@@ -53,9 +53,9 @@ export const recordData = {
   }),
   "llm.error": z.object({
     class: z.enum(["rate_limit", "overloaded", "auth", "bad_request", "network", "truncated", "other"]),
-    status: z.number().int().optional(), message: z.string(), retryDelayMs: z.number().optional(),
+    status: z.number().int().optional(), message: z.string(), retryDelayMs: z.number().optional(), partialRef: hash.optional(), willRetry: z.boolean().optional(),
   }),
-  "tool.start": z.object({ callId: z.string(), name: z.string(), origin: z.string(), args: z.unknown() }),
+  "tool.start": z.object({ callId: z.string(), name: z.string(), origin: z.string(), args: z.unknown(), readOnly: z.boolean().optional() }),
   "tool.end": z.object({
     callId: z.string(), error: z.string().optional(), truncated: z.boolean(),
     resultRef: hash.optional(), renderedRef: hash.optional(),

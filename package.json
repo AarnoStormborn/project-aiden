@@ -8,10 +8,13 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "aiden": "node --env-file-if-exists=.env packages/cli/src/bin.ts",
+    "bundle": "node bench/build.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

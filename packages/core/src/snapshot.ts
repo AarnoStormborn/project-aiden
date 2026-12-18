@@ -1,0 +1,45 @@
+// Workspace snapshots in a shadow git repo (spec 02 §6): never touches the project's own .git or index.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export class Snapshotter {
+  private gitDir: string;
+  private ready = false;
+  private cwd: string;
+  constructor(dataDir: string, projectId: string, cwd: string) { this.cwd = cwd; this.gitDir = join(dataDir, "snapshots", `${projectId}.git`); }
+
+  private git(args: string[], input?: string): string {
+    return execFileSync("git", ["-c", "core.autocrlf=false", "-c", "user.name=aiden", "-c", "user.email=aiden@localhost", "-c", "core.quotepath=off", ...args], {
+      cwd: this.cwd, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, GIT_DIR: this.gitDir, GIT_WORK_TREE: this.cwd, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" },
+    }).trim();
+  }
+
+  /** Tree id of the current workspace, or undefined when git is unavailable (the caller records a diagnostic). */
+  take(): string | undefined {
+    try {
+      if (!this.ready) {
+        if (!existsSync(this.gitDir)) { mkdirSync(this.gitDir, { recursive: true, mode: 0o700 }); execFileSync("git", ["init", "-q", "--bare", this.gitDir], { stdio: "ignore" }); }
+        mkdirSync(join(this.gitDir, "info"), { recursive: true });
+        writeFileSync(join(this.gitDir, "info", "exclude"), ".git\nnode_modules\n.aiden\n.venv\n__pycache__\n");
+        this.ready = true;
+      }
+      this.git(["add", "-A", "--force", "."]);
+      const tree = this.git(["write-tree"]);
+      // A commit keeps the tree reachable so gc cannot drop it while a trace still points at it.
+      const commit = this.git(["commit-tree", tree, "-m", "aiden snapshot"]);
+      this.git(["update-ref", `refs/aiden/${commit.slice(0, 12)}`, commit]);
+      return tree;
+    } catch { return undefined; }
+  }
+
+  /** Files that differ between two trees, with status letters (A, M, D). */
+  diff(a: string, b: string): { status: string; path: string }[] {
+    const out = this.git(["diff-tree", "-r", "--name-status", "--no-renames", a, b]);
+    return out ? out.split("\n").map((l) => { const [status, ...p] = l.split("\t"); return { status: status!, path: p.join("\t") }; }) : [];
+  }
+  readFile(tree: string, path: string): string | undefined {
+    try { return execFileSync("git", ["--git-dir", this.gitDir, "show", `${tree}:${path}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }); } catch { return undefined; }
+  }
+}

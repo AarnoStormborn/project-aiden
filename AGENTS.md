@@ -29,7 +29,11 @@ as JSON, and `v1-defects.json` (defects v2 must not repeat).
 ```bash
 pnpm install                  # node >= 24, pnpm 11
 pnpm -r test                  # vitest in every package; no network, must stay fast
-pnpm -w exec tsc -p packages/protocol/tsconfig.json   # typecheck one package
+pnpm -w exec tsc -p packages/core/tsconfig.json       # typecheck one package (also cli, protocol, bench)
+pnpm aiden run "task"         # CLI with the key from .env (Haiku by default)
+pnpm bundle                   # dist/aiden/aiden.mjs for containers
+node bench/edit/run.ts        # edit corpus table; exits 1 if any edit lands in the wrong place
+AIDEN_LIVE=1 pnpm -r test     # also runs the one live test (needs API credit; Haiku only)
 ```
 
 Spikes (`spikes/`) are throwaway prototypes that answer one question each. They are not part of
@@ -39,12 +43,15 @@ the product and are not tested. Their results are recorded in `docs/v2/report/lo
 
 ```
 packages/protocol   trace record + JSON-RPC schemas (zod). Frozen at v1; see below.
+packages/core       loop, tools, permissions, sandbox, trace store, replay, ATIF export (headless)
+packages/cli        `aiden run | sessions | trace | export`
+bench/              edit corpus (bench/edit), Harbor adapter (bench/adapter), baseline script, bundler
 spikes/             S3 sandbox, S4 pi-ai transport
 conformance/        data carried over from v1
 docs/v2/            design pack, report, dated logs
 ```
 
-More packages (`core`, `tools`, `cli`, `app`) arrive with milestones M1 onward.
+The desktop `app` arrives with M3.
 
 ## Hard rules
 

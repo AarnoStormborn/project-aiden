@@ -1,46 +1,39 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Test / tooling caches
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# Local secrets — never commit credentials
-.env
-.env.*
-providers.toml
-*.pem
-
-# Eval run outputs are per-machine (they embed local paths and spend money); the mined task
-# definitions are committed because they are derived from a commit and reproducible.
-eval/runs/
 
 # Aiden runtime state (sessions, spill files, harness ledger, eval runs).
+# Eval run outputs are per-machine (they embed local paths and spend money); the mined task
+# Local agent/tool configuration for this checkout
+# Local secrets — never commit credentials
+# Node
+# OS / editor noise
+# Python-generated files
 # Sessions live in ~/.aiden/ by default; a repo-local override must stay untracked.
+# Test / tooling caches
+# Virtual environments
+# definitions are committed because they are derived from a commit and reproducible.
+*.egg-info
+*.pem
+*.py[oc]
+*.swp
+*.tsbuildinfo
+.DS_Store
+.aiden-research/
 .aiden/
+.coverage
+.env
+.env.*
+.mypy_cache/
+.pi/
+.pytest_cache/
+.ruff_cache/
+.venv
+__pycache__/
+bench/.venv/
+build/
+dist/
+eval/runs/
+htmlcov/
+node_modules/
+providers.toml
 sessions/
 spill/
-
-# Local agent/tool configuration for this checkout
-.pi/
-.aiden-research/
-
-# OS / editor noise
-.DS_Store
-*.swp
-
-# Node
-node_modules/
-dist/
-*.tsbuildinfo
+wheels/

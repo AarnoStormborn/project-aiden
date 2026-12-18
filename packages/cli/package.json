@@ -1,0 +1,19 @@
+{
+  "name": "@aiden/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "aiden": "./src/bin.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aiden/core": "workspace:*",
+    "@aiden/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12"
+  }
+}

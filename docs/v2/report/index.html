@@ -29,7 +29,7 @@
 <p><span class="tag decided">decided</span> agreed by you &nbsp; <span class="tag proposed">proposed</span> my design, not yet confirmed &nbsp; <span class="tag open">open</span> needs an answer or a test</p>
 
 <h2 id="status">Status</h2>
-<p><strong>Milestone M0 (foundations) is nearly done; no runnable agent yet.</strong> v1 is removed (git tag <code>v1-python</code>) and its test cases are kept as data in <code>conformance/</code>. The trace and protocol formats are written as schemas and frozen at version 1. Prototype <strong>S4</strong> (<code>pi-ai</code> as model transport): <span class="tag decided">yes</span>, with one gap: per-attempt request records must come from our side, and a stream cut mid tool call exposes no partial arguments. Prototype <strong>S3</strong> (OS sandbox): <span class="tag decided">yes with caveats</span>: 21 of 22 checks as expected; <code>uv</code> crashes inside it, <code>.git</code> must stay writable for commits, about 120 ms added per command. Details: <a href="log/2026-12-18-m0.md">M0 results</a>. Still to run: S1, S2, S5 (at their milestones).</p>
+<p><strong>M0, M1 and M2 are built and M2b's corpus is done; nothing has yet been measured with a real model, because the Anthropic account has no credit.</strong> <span class="tag proposed">pending</span> The core (<code>packages/core</code>: loop, tools, permissions, sandbox, trace store, replay, ATIF) passes 247 tests against scripted and fake providers, including a real <code>kill -9</code> mid-command and an exact replay. The headless CLI (<code>aiden run</code>, <code>sessions</code>, <code>trace</code>, <code>export</code>) and a one-file bundle exist; exported trajectories pass Harbor 0.28.0's own validator. The Harbor adapter imports but has not run in a container, so the <strong>baseline against <code>pi</code> is not recorded</strong>. The edit benchmark corpus has 315 cases: <strong>zero wrong-place edits</strong> for both variants; the matching ladder applies 96% of the edits that should apply against 40% for strict (coverage numbers, not measured frequencies). Not done: compaction, the JSON-RPC server (with the app, M3), skills and MCP (M5). Details: <a href="log/2026-12-19-m1-m2.md">M1, M2 and M2b results</a>; earlier: <a href="log/2026-12-18-m0.md">M0 results</a> (prototypes S3 and S4). Still to run: S1, S2, S5 (at their milestones).</p>
 
 <h2 id="decisions">Decisions</h2>
 <div class="tablewrap"><table>
@@ -302,6 +302,7 @@ conformance/  language-neutral test cases</pre>
 
 <h2 id="logs">Logs</h2>
 <ul>
+  <li><a href="log/2026-12-19-m1-m2.md">19 December 2026 (later)</a>: M1, M2 and M2b built; blocked on API credit for real numbers</li>
   <li><a href="log/2026-12-19.md">19 December 2026</a>: M0 committed; no chat client before the app</li>
   <li><a href="log/2026-12-18-m0.md">18 December 2026 (later)</a>: M0 results, prototypes S3 and S4</li>
   <li><a href="log/2026-12-18.md">18 December 2026</a>: permissions agreed</li>
