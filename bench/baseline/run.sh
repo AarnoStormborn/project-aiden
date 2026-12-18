@@ -1,12 +1,12 @@
 #!/bin/bash
 # Baseline: Aiden vs the built-in `pi` agent on the same small task set, same model (Haiku), through Harbor.
-# NOT RUN YET: needs Anthropic API credit (the account returned "credit balance is too low" on 2026-12-19).
-# Usage: bench/baseline/run.sh <dataset> [n-tasks]     e.g.  bench/baseline/run.sh terminal-bench@2.0 5
-# Cost guard: Haiku only, 5 tasks by default, Aiden's own --max-cost 5 per task is lowered to 0.5 here.
+# First run 19 Dec 2026: see docs/v2/report/log/2026-12-19-m1-m2.md.
+# Usage: bench/baseline/run.sh <dataset> [n-tasks]     e.g.  bench/baseline/run.sh NovitaAI/tb21-file-recovery 5
+# Unset ANTHROPIC_BASE_URL first (a stray one breaks the pi run). Haiku only, 5 tasks by default.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-DATASET="${1:?dataset, e.g. terminal-bench@2.0}"; N="${2:-5}"
-set -a; . ./.env; set +a                      # ANTHROPIC_API_KEY; never echoed
+DATASET="${1:?dataset, e.g. NovitaAI/tb21-file-recovery}"; N="${2:-5}"
+set -a; . ./.env; set +a; unset ANTHROPIC_BASE_URL                      # ANTHROPIC_API_KEY; never echoed
 [ -x bench/.venv/bin/harbor ] || bench/setup.sh
 pnpm bundle
 export PYTHONPATH="$PWD"

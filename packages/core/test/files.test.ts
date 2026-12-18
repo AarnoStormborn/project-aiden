@@ -1,3 +1,4 @@
+import { imageSize } from "../src/tools/files.ts";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -29,6 +30,21 @@ describe("read", () => {
   test("an image comes back as image content", async () => {
     const r = await run(readTool, { path: "pic.png" }, ctx);
     expect(r.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+  });
+  test("an image over 3000 px on a side is refused with a way forward, not sent (the provider would reject the whole request)", async () => {
+    const png = (w: number, h: number) => { const b = Buffer.alloc(40); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+    writeFileSync(join(env.cwd, "big.png"), png(4000, 800)); writeFileSync(join(env.cwd, "ok.png"), png(2999, 3000));
+    const big = await run(readTool, { path: "big.png" }, ctx); expect(big.isError).toBe(true); expect(out(big)).toMatch(/4000x800.*limit is 3000.*Shrink a copy/);
+    expect((await run(readTool, { path: "ok.png" }, ctx)).content[0]).toMatchObject({ type: "image" });
+  });
+  test("image sizes are read from PNG, GIF, JPEG and WebP headers", () => {
+    const gif = Buffer.alloc(16); gif.write("GIF89a", 0, "latin1"); gif.writeUInt16LE(640, 6); gif.writeUInt16LE(480, 8);
+    expect(imageSize(gif)).toEqual({ w: 640, h: 480 });
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x03, 0x20, 0x04, 0xb0, 0x01, 0x00, 0x00, 0x00]);
+    expect(imageSize(jpg)).toEqual({ w: 1200, h: 800 });
+    const webp = Buffer.alloc(32); webp.write("RIFF", 0, "latin1"); webp.write("WEBP", 8, "latin1"); webp.write("VP8X", 12, "latin1"); webp.writeUIntLE(1999, 24, 3); webp.writeUIntLE(1099, 27, 3);
+    expect(imageSize(webp)).toEqual({ w: 2000, h: 1100 });
+    expect(imageSize(Buffer.from("not an image"))).toBeUndefined();
   });
   test("reading records the content hash that edit later checks", async () => {
     const c = toolCtx(env); await run(readTool, { path: "a.txt" }, c); expect(c.seen.size).toBe(1);

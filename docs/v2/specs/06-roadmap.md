@@ -20,8 +20,8 @@ can be imported later if wanted.
 |---|---|---|
 | M0 | Tag and remove v1 once its fixtures are saved; frozen trace and protocol formats; prototypes S3 (sandbox) and S4 (`pi-ai`) | each prototype has a written yes or no. **Done 18 Dec 2026**, except S4 against real providers (needs keys) |
 | M1 | Core: conversation loop, model transport, streaming, limits, tools, permissions, trace store with blobs and secret hiding, `AGENTS.md` loading | a scripted multi-turn build replays exactly; killed mid-command, the log still reads. **Done 19 Dec 2026** (no compaction yet; see the log) |
-| M2 | Headless CLI, ATIF export, Harbor adapter | a small benchmark set runs in containers for Aiden and `pi`; first baseline recorded. **Built 19 Dec 2026; baseline not run** (API account has no credit) |
-| M2b | Editing benchmark of our own, to tune `edit` and `bash` | wrong-place edits are zero; variants compared on cost and pass rate. **Corpus done 19 Dec 2026** (315 cases, zero wrong-place; ladder 96% vs strict 40%); live comparison pending credit |
+| M2 | Headless CLI, ATIF export, Harbor adapter | a small benchmark set runs in containers for Aiden and `pi`; first baseline recorded. **Done 19 Dec 2026**: 5 tasks, Aiden 2/5 and `pi` 2/5 with Haiku (see the log) |
+| M2b | Editing benchmark of our own, to tune `edit` and `bash` | wrong-place edits are zero; variants compared on cost and pass rate. **Corpus done 19 Dec 2026** (315 cases, zero wrong-place; ladder 96% vs strict 40%); live run on 4 easy tasks did not separate the variants; harder tasks needed |
 | M3 | Desktop chat, approvals, changes panel, file tree and viewer, diff with line comments. Prototype S5 first | acceptance 1–3 of spec 03 |
 | M4 | Traces page, line-to-step links. Prototype S2 first | acceptance 4–5 of spec 03 |
 | M5 | Skills, MCP, global and project settings, trust prompts, pull request view | a project skill and an MCP server load after a trust prompt, and their use shows in the trace |

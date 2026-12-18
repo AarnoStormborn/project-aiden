@@ -46,6 +46,8 @@ class Aiden(BaseInstalledAgent):
 
     @override
     async def install(self, environment: BaseEnvironment) -> None:
+        # Task images are minimal: nvm's installer needs curl (found missing on the first real container run).
+        await self.ensure_system_dependencies(environment, ("curl", "ca_certificates"))
         await self.exec_as_agent(
             environment,
             command="set -euo pipefail; " + nvm_node_install_snippet(NODE_MAJOR) + " && node --version",

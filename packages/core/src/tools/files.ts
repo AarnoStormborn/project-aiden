@@ -8,6 +8,30 @@ import { fail, text, type ToolDef, type ToolContext } from "./types.ts";
 
 export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 const IMAGE: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+// Found in the first real benchmark run: a request with several large images is refused (HTTP 400) when a side
+// exceeds 3000 px ("many-image requests"), which killed the whole session. Refusing here is a recoverable tool error.
+const MAX_IMAGE_SIDE = 3000;
+/** Width and height from the file header; undefined if the format is not recognised. */
+export function imageSize(b: Buffer): { w: number; h: number } | undefined {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.length > 10 && b.toString("latin1", 0, 3) === "GIF") return { w: b.readUInt16LE(6), h: b.readUInt16LE(8) };
+  if (b.length > 30 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") {
+    const k = b.toString("latin1", 12, 16);
+    if (k === "VP8 ") return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    if (k === "VP8L") { const v = b.readUInt32LE(21); return { w: (v & 0x3fff) + 1, h: ((v >> 14) & 0x3fff) + 1 }; }
+    if (k === "VP8X") return { w: b.readUIntLE(24, 3) + 1, h: b.readUIntLE(27, 3) + 1 };
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return undefined;
+}
 const MAX_IMAGE = 5 * 1024 * 1024; // provider image limits are about 5 MB; larger is refused with a message
 const MAX_READ_LINES = 2000; // default window; a longer file is paged by offset, and the reply says so
 const MAX_LINE = 2000;
@@ -30,7 +54,9 @@ export const readTool: ToolDef<z.infer<typeof readArgs>> = {
     const img = IMAGE[extname(p).toLowerCase()];
     if (img) {
       if (st.size > MAX_IMAGE) return fail(`Image is ${st.size} bytes; the limit is ${MAX_IMAGE}.`);
-      return { content: [{ type: "image", data: readFileSync(p).toString("base64"), mimeType: img }], isError: false };
+      const buf = readFileSync(p), dim = imageSize(buf);
+      if (dim && Math.max(dim.w, dim.h) > MAX_IMAGE_SIDE) return fail(`Image is ${dim.w}x${dim.h} pixels; the limit is ${MAX_IMAGE_SIDE} on each side. Shrink a copy first (for example: sips -Z 2000 in.png --out /tmp/small.png, or convert in.png -resize 2000x2000 /tmp/small.png) and read that.`);
+      return { content: [{ type: "image", data: buf.toString("base64"), mimeType: img }], isError: false };
     }
     const buf = readFileSync(p);
     if (buf.subarray(0, 8000).includes(0)) return fail(`${a.path} looks binary (${st.size} bytes); not read.`);
