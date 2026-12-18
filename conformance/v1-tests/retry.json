@@ -1,0 +1,47 @@
+{
+ "area": "retry",
+ "source": "tests/test_retry.py @ v1-python",
+ "about": "Retry policy tests: classification → loop action mapping.",
+ "tests": [
+  {
+   "name": "test_overflow_compacts_rather_than_retries",
+   "invariant": "overflow compacts rather than retries"
+  },
+  {
+   "name": "test_rate_limit_and_transport_retry",
+   "invariant": "rate limit and transport retry"
+  },
+  {
+   "name": "test_auth_and_bad_request_abort",
+   "invariant": "auth and bad request abort"
+  },
+  {
+   "name": "test_unknown_provider_error_uses_its_retryable_flag",
+   "invariant": "unknown provider error uses its retryable flag"
+  },
+  {
+   "name": "test_retry_after_is_honored_over_backoff",
+   "invariant": "retry after is honored over backoff"
+  },
+  {
+   "name": "test_backoff_is_bounded",
+   "invariant": "backoff is bounded"
+  },
+  {
+   "name": "test_should_retry_respects_max_attempts",
+   "invariant": "should retry respects max attempts"
+  },
+  {
+   "name": "test_call_with_retry_succeeds_after_transient_failures",
+   "invariant": "call with retry succeeds after transient failures"
+  },
+  {
+   "name": "test_call_with_retry_propagates_non_retryable_so_the_loop_decides",
+   "invariant": "call with retry propagates non retryable so the loop decides"
+  },
+  {
+   "name": "test_call_with_retry_gives_up_after_max_attempts",
+   "invariant": "call with retry gives up after max attempts"
+  }
+ ]
+}

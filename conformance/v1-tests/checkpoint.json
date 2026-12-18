@@ -1,0 +1,67 @@
+{
+ "area": "checkpoint",
+ "source": "tests/test_checkpoint.py @ v1-python",
+ "about": "Checkpoints: capture per turn, restore precisely, and never write outside the project.",
+ "tests": [
+  {
+   "name": "test_capture_then_restore_undoes_a_modification",
+   "invariant": "capture then restore undoes a modification"
+  },
+  {
+   "name": "test_restore_deletes_a_file_that_did_not_exist",
+   "invariant": "A created file must be removed, not restored to empty."
+  },
+  {
+   "name": "test_capture_is_idempotent_within_a_turn",
+   "invariant": "The pre-image must be the state *before the turn*, not before the latest edit."
+  },
+  {
+   "name": "test_separate_turns_have_separate_checkpoints",
+   "invariant": "separate turns have separate checkpoints"
+  },
+  {
+   "name": "test_latest_returns_the_highest_turn",
+   "invariant": "lareturns the highest turn"
+  },
+  {
+   "name": "test_existing_is_newest_first",
+   "invariant": "existing is newest first"
+  },
+  {
+   "name": "test_empty_store_has_no_latest",
+   "invariant": "empty store has no latest"
+  },
+  {
+   "name": "test_capture_refuses_a_path_outside_the_project",
+   "invariant": "A checkpoint outside the tree would let undo write wherever it liked."
+  },
+  {
+   "name": "test_restore_ignores_a_tampered_manifest_pointing_outside",
+   "invariant": "A hand-edited manifest must not become an arbitrary-write primitive."
+  },
+  {
+   "name": "test_a_manifest_survives_a_reload",
+   "invariant": "a manifest survives a reload"
+  },
+  {
+   "name": "test_prune_keeps_the_most_recent",
+   "invariant": "prune keeps the most recent"
+  },
+  {
+   "name": "test_a_corrupt_manifest_is_skipped_not_fatal",
+   "invariant": "a corrupt manifest is skipped not fatal"
+  },
+  {
+   "name": "test_restore_removes_directories_it_emptied",
+   "invariant": "Creating a file in a new directory must not leave the directory behind after undo."
+  },
+  {
+   "name": "test_restore_keeps_a_directory_that_still_has_content",
+   "invariant": "restore keeps a directory that still has content"
+  },
+  {
+   "name": "test_restore_never_removes_the_project_root",
+   "invariant": "restore never removes the project root"
+  }
+ ]
+}

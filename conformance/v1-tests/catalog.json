@@ -1,0 +1,63 @@
+{
+ "area": "catalog",
+ "source": "tests/providers/test_catalog.py @ v1-python",
+ "about": "",
+ "tests": [
+  {
+   "name": "test_vendored_catalog_loads",
+   "invariant": "vendored catalog loads"
+  },
+  {
+   "name": "test_required_providers_present",
+   "invariant": "required providers present"
+  },
+  {
+   "name": "test_manifest_records_provenance",
+   "invariant": "manifest records provenance"
+  },
+  {
+   "name": "test_resolve_with_slash_in_model_id",
+   "invariant": "resolve with slash in model id"
+  },
+  {
+   "name": "test_commandcode_claude_uses_anthropic_protocol",
+   "invariant": "commandcode claude uses anthropic protocol"
+  },
+  {
+   "name": "test_base_urls_are_normalised",
+   "invariant": "base urls are normalised"
+  },
+  {
+   "name": "test_unknown_model_suggests_close_match",
+   "invariant": "unknown model suggests close match"
+  },
+  {
+   "name": "test_unknown_provider_lists_known_ones",
+   "invariant": "unknown provider lists known ones"
+  },
+  {
+   "name": "test_resolve_bare_model_id_when_unambiguous",
+   "invariant": "resolve bare model id when unambiguous"
+  },
+  {
+   "name": "test_search_matches_name_and_id",
+   "invariant": "search matches name and id"
+  },
+  {
+   "name": "test_thinking_suffix_parsed",
+   "invariant": "thinking suffix parsed"
+  },
+  {
+   "name": "test_model_id_containing_colon_not_mistaken_for_level",
+   "invariant": "model id containing colon not mistaken for level"
+  },
+  {
+   "name": "test_missing_protocols_reported_not_raised",
+   "invariant": "missing protocols reported not raised"
+  },
+  {
+   "name": "test_catalog_override_file_merges",
+   "invariant": "catalog override file merges"
+  }
+ ]
+}

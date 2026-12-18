@@ -1,0 +1,91 @@
+{
+ "area": "write_gate",
+ "source": "tests/test_write_gate.py @ v1-python",
+ "about": "The mutation gate inside the loop: checkpoint, approval, and the audit trail.",
+ "tests": [
+  {
+   "name": "test_a_run_with_nobody_to_ask_cannot_write",
+   "invariant": "The single most important property: no interactive approver means no writes."
+  },
+  {
+   "name": "test_the_rejection_reaches_the_model_with_the_reason",
+   "invariant": "the rejection reaches the model with the reason"
+  },
+  {
+   "name": "test_an_approved_edit_is_applied",
+   "invariant": "an approved edit is applied"
+  },
+  {
+   "name": "test_approval_is_shown_the_diff_not_just_a_tool_name",
+   "invariant": "A prompt that shows only \"allow?\" trains the user to say yes to nothing."
+  },
+  {
+   "name": "test_a_rejected_edit_is_not_applied_and_says_why",
+   "invariant": "a rejected edit is not applied and says why"
+  },
+  {
+   "name": "test_a_refused_change_produces_no_approval_request",
+   "invariant": "No point asking a human about a change the tool is about to reject."
+  },
+  {
+   "name": "test_a_denied_path_produces_no_approval_request",
+   "invariant": "a denied path produces no approval request"
+  },
+  {
+   "name": "test_a_checkpoint_is_taken_before_the_change",
+   "invariant": "a checkpoint is taken before the change"
+  },
+  {
+   "name": "test_every_decision_is_logged",
+   "invariant": "every decision is logged"
+  },
+  {
+   "name": "test_a_declined_decision_is_logged_too",
+   "invariant": "a declined decision is logged too"
+  },
+  {
+   "name": "test_approval_events_are_emitted_around_the_decision",
+   "invariant": "approval events are emitted around the decision"
+  },
+  {
+   "name": "test_read_only_tools_need_no_approval",
+   "invariant": "read only tools need no approval"
+  },
+  {
+   "name": "test_writing_a_new_file_is_approved_then_created",
+   "invariant": "writing a new file is approved then created"
+  },
+  {
+   "name": "test_a_checkpoint_restores_a_created_file_by_deleting_it",
+   "invariant": "a checkpoint restores a created file by deleting it"
+  },
+  {
+   "name": "test_a_declined_change_leaves_no_checkpoint",
+   "invariant": "Capturing the pre-image before the decision leaves empty checkpoints to walk through."
+  },
+  {
+   "name": "test_an_approved_change_is_checkpointed",
+   "invariant": "an approved change is checkpointed"
+  },
+  {
+   "name": "test_a_read_only_bash_command_runs_without_asking",
+   "invariant": "`pytest --collect-only` must not require a human, or the gate becomes noise."
+  },
+  {
+   "name": "test_a_mutating_bash_command_is_gated",
+   "invariant": "a mutating bash command is gated"
+  },
+  {
+   "name": "test_a_declined_bash_command_does_not_run",
+   "invariant": "The property that matters: no approval, no execution."
+  },
+  {
+   "name": "test_a_non_interactive_run_cannot_run_a_mutating_command",
+   "invariant": "DenyAll is the default, so a piped run cannot shell out destructively."
+  },
+  {
+   "name": "test_the_shell_decision_is_logged",
+   "invariant": "the shell decision is logged"
+  }
+ ]
+}

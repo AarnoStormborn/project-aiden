@@ -1,0 +1,131 @@
+{
+ "area": "write_tools",
+ "source": "tests/test_write_tools.py @ v1-python",
+ "about": "Write tools: every guard, in the order the chain specifies.",
+ "tests": [
+  {
+   "name": "test_write_tools_are_registered_as_mutating",
+   "invariant": "write tools are registered as mutating"
+  },
+  {
+   "name": "test_edit_replaces_a_unique_string",
+   "invariant": "edit replaces a unique string"
+  },
+  {
+   "name": "test_edit_updates_the_read_hash_so_a_second_edit_works",
+   "invariant": "edit updates the read hash so a second edit works"
+  },
+  {
+   "name": "test_edit_without_reading_first_is_refused",
+   "invariant": "Read-before-edit is the guard that stops edits based on a guess about the file."
+  },
+  {
+   "name": "test_edit_is_refused_when_the_file_changed_since_reading",
+   "invariant": "Hashing, not mtime: an external change must invalidate the model's view."
+  },
+  {
+   "name": "test_edit_refuses_an_ambiguous_match_and_lists_the_lines",
+   "invariant": "edit refuses an ambiguous match and lists the lines"
+  },
+  {
+   "name": "test_replace_all_changes_every_occurrence",
+   "invariant": "replace all changes every occurrence"
+  },
+  {
+   "name": "test_edit_reports_a_missing_match_with_the_closest_text",
+   "invariant": "edit reports a missing match with the closest text"
+  },
+  {
+   "name": "test_edit_recovers_from_a_whitespace_mismatch_and_says_so",
+   "invariant": "Indentation mismatches are the most common benign failure; the retry is reported."
+  },
+  {
+   "name": "test_edit_needs_a_real_file",
+   "invariant": "edit needs a real file"
+  },
+  {
+   "name": "test_edit_refuses_an_empty_old_string",
+   "invariant": "edit refuses an empty old string"
+  },
+  {
+   "name": "test_edit_refuses_a_no_op",
+   "invariant": "edit refuses a no op"
+  },
+  {
+   "name": "test_edit_refuses_a_binary_file",
+   "invariant": "Binary is checked before read-state, so the refusal names the real problem."
+  },
+  {
+   "name": "test_edit_refuses_a_path_outside_the_project",
+   "invariant": "edit refuses a path outside the project"
+  },
+  {
+   "name": "test_a_broken_edit_is_applied_but_reported",
+   "invariant": "Keeping it and saying so is more useful than a silent revert: the error is the information."
+  },
+  {
+   "name": "test_editing_non_python_skips_the_parse_gate",
+   "invariant": "editing non python skips the parse gate"
+  },
+  {
+   "name": "test_write_creates_a_new_file",
+   "invariant": "write creates a new file"
+  },
+  {
+   "name": "test_write_creates_missing_parent_directories",
+   "invariant": "write creates missing parent directories"
+  },
+  {
+   "name": "test_write_refuses_to_overwrite_an_unread_file",
+   "invariant": "write refuses to overwrite an unread file"
+  },
+  {
+   "name": "test_write_allows_overwriting_a_read_file",
+   "invariant": "write allows overwriting a read file"
+  },
+  {
+   "name": "test_write_refuses_a_large_overwrite_and_points_at_edit",
+   "invariant": "write refuses a large overwrite and points at edit"
+  },
+  {
+   "name": "test_write_reports_broken_python",
+   "invariant": "write reports broken python"
+  },
+  {
+   "name": "test_write_reports_broken_json",
+   "invariant": "write reports broken json"
+  },
+  {
+   "name": "test_write_refuses_a_directory",
+   "invariant": "write refuses a directory"
+  },
+  {
+   "name": "test_writing_into_dot_git_is_refused",
+   "invariant": "Writing to .git corrupts the rollback path the harness depends on."
+  },
+  {
+   "name": "test_policy_flags_sensitive_paths_without_blocking_them",
+   "invariant": "Secrets are allowed but flagged, because a rubber-stamped yes is most expensive there."
+  },
+  {
+   "name": "test_policy_can_allow_a_path_explicitly",
+   "invariant": "policy can allow a path explicitly"
+  },
+  {
+   "name": "test_an_allowlisted_path_still_needs_read_before_overwrite",
+   "invariant": "Path policy and read-before-overwrite are independent guards; allowlisting one is not the other."
+  },
+  {
+   "name": "test_policy_defaults_include_git_and_secrets",
+   "invariant": "policy defaults include git and secrets"
+  },
+  {
+   "name": "test_policy_reads_a_user_allowlist_from_the_environment",
+   "invariant": "policy reads a user allowlist from the environment"
+  },
+  {
+   "name": "test_dot_git_relative_path_is_matched_not_the_absolute_one",
+   "invariant": "Regression guard: matching absolute paths would make the .git rule never fire."
+  }
+ ]
+}

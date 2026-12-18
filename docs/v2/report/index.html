@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aiden v2 design report</title>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <a href="#status">Status</a>
+  <a href="#decisions">Decisions</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#loop">Agent loop</a>
+  <a href="#tools">Tools</a>
+  <a href="#permissions">Permissions</a>
+  <a href="#extensions">Extensions</a>
+  <a href="#traces">Traces</a>
+  <a href="#app">App and CLI</a>
+  <a href="#learning">Learning</a>
+  <a href="#benchmarks">Benchmarks</a>
+  <a href="#roadmap">Roadmap and risks</a>
+  <a href="#logs">Logs</a>
+</nav>
+<main>
+<h1>Aiden v2 design report</h1>
+<p class="sub">A local agent harness with a desktop app and a CLI, full session traces and learnings you control. Last updated 18 December 2026 (M0 results).</p>
+<p><span class="tag decided">decided</span> agreed by you &nbsp; <span class="tag proposed">proposed</span> my design, not yet confirmed &nbsp; <span class="tag open">open</span> needs an answer or a test</p>
+
+<h2 id="status">Status</h2>
+<p><strong>Milestone M0 (foundations) is nearly done; no runnable agent yet.</strong> v1 is removed (git tag <code>v1-python</code>) and its test cases are kept as data in <code>conformance/</code>. The trace and protocol formats are written as schemas and frozen at version 1. Prototype <strong>S4</strong> (<code>pi-ai</code> as model transport): <span class="tag decided">yes</span>, with one gap: per-attempt request records must come from our side, and a stream cut mid tool call exposes no partial arguments. Prototype <strong>S3</strong> (OS sandbox): <span class="tag decided">yes with caveats</span>: 21 of 22 checks as expected; <code>uv</code> crashes inside it, <code>.git</code> must stay writable for commits, about 120 ms added per command. Details: <a href="log/2026-12-18-m0.md">M0 results</a>. Still to run: S1, S2, S5 (at their milestones).</p>
+
+<h2 id="decisions">Decisions</h2>
+<div class="tablewrap"><table>
+<tr><th>#</th><th>Question</th><th>Outcome</th><th></th></tr>
+<tr><td>D1</td><td>Do extensions run code inside the harness?</td><td>Yes, but <strong>deferred</strong> until there is a way to verify that code is safe</td><td><span class="tag decided">decided</span></td></tr>
+<tr><td>D2</td><td>Language</td><td>TypeScript</td><td><span class="tag decided">decided</span></td></tr>
+<tr><td>D3</td><td>Own loop or an SDK?</td><td>Own loop; <code>pi-ai</code> for model providers only</td><td><span class="tag decided">decided</span></td></tr>
+<tr><td>D8</td><td>Keep a Python version?</td><td>No; only the small Harbor benchmark adapter is Python</td><td><span class="tag decided">decided</span></td></tr>
+<tr><td>—</td><td>Desktop shell</td><td>Electron, pending prototypes S2 and S5</td><td><span class="tag proposed">proposed</span></td></tr>
+<tr><td>D4</td><td>May model-written learnings apply on their own?</td><td>Recommended: no. Deferred by you</td><td><span class="tag open">open</span></td></tr>
+<tr><td>D5</td><td>Benchmark claim and budget</td><td>Waiting for budget, models and API keys</td><td><span class="tag open">open</span></td></tr>
+<tr><td>D6</td><td>Always-on, scheduled agent?</td><td>Recommended: not in the first release. Deferred by you</td><td><span class="tag open">open</span></td></tr>
+<tr><td>D7</td><td>Platforms at launch</td><td>Recommended: macOS first. Deferred by you</td><td><span class="tag open">open</span></td></tr>
+</table></div>
+
+<h2 id="architecture">Architecture <span class="tag proposed">proposed</span></h2>
+<figure>
+<svg viewBox="0 0 760 440" role="img" aria-label="The desktop app, CLI and ACP adapter talk to one headless core over a protocol. The core uses built-in tools, skills and MCP servers, pi-ai for model providers, and a local trace store.">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect x="60" y="16" width="200" height="56" rx="6"/><text x="160" y="40">Desktop app</text><text class="m" x="160" y="58">Electron + React</text>
+  <rect x="280" y="16" width="200" height="56" rx="6"/><text x="380" y="40">CLI</text><text class="m" x="380" y="58">headless, JSON output</text>
+  <rect x="500" y="16" width="200" height="56" rx="6"/><text x="600" y="40">ACP adapter</text><text class="m" x="600" y="58">editors, Harbor</text>
+  <path d="M160 72V120" marker-start="url(#a)" marker-end="url(#a)"/><path d="M380 72V120" marker-start="url(#a)" marker-end="url(#a)"/><path d="M600 72V120" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="m" x="452" y="100">JSON-RPC protocol</text>
+  <rect class="hi" x="30" y="122" width="700" height="190" rx="8"/><text x="380" y="144">Core process (Node, no UI code)</text>
+  <rect x="52" y="162" width="150" height="52" rx="6"/><text x="127" y="193">Agent loop</text>
+  <rect x="220" y="162" width="150" height="52" rx="6"/><text x="295" y="193">Permission gate</text>
+  <rect x="388" y="162" width="150" height="52" rx="6"/><text x="463" y="193">Context + compaction</text>
+  <rect x="556" y="162" width="150" height="52" rx="6"/><text x="631" y="193">Trace writer</text>
+  <rect x="52" y="240" width="486" height="52" rx="6"/><text x="295" y="262">Tools</text><text class="m" x="295" y="280">files · shell · search · web · skills · MCP</text>
+  <rect x="556" y="240" width="150" height="52" rx="6"/><text x="631" y="262">Transport</text><text class="m" x="631" y="280">our interface</text>
+  <path d="M250 312V352" marker-end="url(#a)"/><path d="M631 312V352" marker-end="url(#a)"/>
+  <rect x="52" y="354" width="396" height="66" rx="6"/><text x="250" y="382">Local data folder</text><text class="m" x="250" y="402">JSONL logs · blobs · SQLite index · learnings · snapshots</text>
+  <rect x="556" y="354" width="150" height="66" rx="6"/><text x="631" y="382">pi-ai</text><text class="m" x="631" y="402">model providers</text>
+</svg>
+<figcaption>One core, several front ends. Remove every tool and the core still chats, records and replays.</figcaption>
+</figure>
+<pre>packages/  protocol  core  transport  tools  cli  app
+bench/     Harbor adapter (Python), task sets
+conformance/  language-neutral test cases</pre>
+
+<h2 id="loop">Agent loop <span class="tag proposed">proposed</span></h2>
+<p>A <strong>session</strong> is one conversation. A <strong>turn</strong> is one message from you and everything done in response. A <strong>step</strong> is one model call and the tools it asked for.</p>
+<figure>
+<svg viewBox="0 0 760 420" role="img" aria-label="Each turn loops: apply queued input, build the request, stream the model, then if there are tool calls, gate and run them and loop again, otherwise end the turn.">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect x="270" y="10" width="220" height="44" rx="6"/><text x="380" y="37">Your message</text>
+  <path d="M380 54V78" marker-end="url(#b)"/>
+  <rect x="270" y="80" width="220" height="52" rx="6"/><text x="380" y="102">1. Prepare</text><text class="m" x="380" y="120">steer input, limits, compaction</text>
+  <path d="M380 132V156" marker-end="url(#b)"/>
+  <rect class="hi" x="270" y="158" width="220" height="52" rx="6"/><text x="380" y="180">2. Call the model</text><text class="m" x="380" y="198">stream, record request and response</text>
+  <path d="M380 210V234" marker-end="url(#b)"/>
+  <rect x="270" y="236" width="220" height="44" rx="6"/><text x="380" y="263">Tool calls?</text>
+  <path d="M380 280V316" marker-end="url(#b)"/><text class="m" x="398" y="302">yes</text>
+  <rect x="270" y="318" width="220" height="52" rx="6"/><text x="380" y="340">3. Gate, then run</text><text class="m" x="380" y="358">one result for every call</text>
+  <path d="M270 344H200V106H268" marker-end="url(#b)"/><text class="m" x="168" y="230">next step</text>
+  <path d="M490 258H572" marker-end="url(#b)"/><text class="m" x="530" y="250">no</text>
+  <rect x="574" y="232" width="170" height="52" rx="6"/><text x="659" y="254">End turn</text><text class="m" x="659" y="272">record why it ended</text>
+  <rect class="group" x="520" y="80" width="224" height="130" rx="6"/><text x="632" y="102">Recovery, inside step 2</text><text class="m" x="632" y="126">transient error → retry with backoff</text><text class="m" x="632" y="146">context overflow → compact, retry</text><text class="m" x="632" y="166">cut-off tool call → error result</text><text class="m" x="632" y="186">stream ends early → not success</text>
+</svg>
+</figure>
+<h3>Agreed on 17 December <span class="tag decided">decided</span></h3>
+<div class="tablewrap"><table>
+<tr><th>Choice</th><th>Outcome</th></tr>
+<tr><td>Typing while it works</td><td>queued by default; steer and interrupt are separate actions</td></tr>
+<tr><td>Limits</td><td>generous defaults for cost and time; no tight step cap</td></tr>
+<tr><td>Same call keeps failing</td><td>warn the model first; end the turn if it continues</td></tr>
+<tr><td>Several read-only calls</td><td>run together; results recorded in call order</td></tr>
+<tr><td>Crash mid-step</td><td>on resume, mark the call "interrupted, outcome unknown"; never re-run it automatically</td></tr>
+<tr><td>Waiting for approval</td><td>the turn pauses as long as needed; the wait does not count against the time limit</td></tr>
+<tr><td>Subagents</td><td>not in the core; added later</td></tr>
+</table></div>
+<h3>Rules</h3>
+<div class="tablewrap"><table>
+<tr><th>Concern</th><th>Design</th></tr>
+<tr><td>History</td><td>The session holds all messages and only appends. Compaction changes what is sent, never what is stored.</td></tr>
+<tr><td>Fixed per session</td><td>System prompt, tool list and learning set. Later changes arrive as appended messages.</td></tr>
+<tr><td>Input while running</td><td><strong>Queue</strong> (default): after this turn. <strong>Steer</strong>: before the next step. <strong>Interrupt</strong>: cancel now, keep partial output.</td></tr>
+<tr><td>Parallel tools</td><td>Read-only calls may run together; results are recorded in call order.</td></tr>
+<tr><td>Cut-off calls</td><td>Never executed. The model gets an error result saying why.</td></tr>
+<tr><td>Stuck detection</td><td>The same failing call repeated: warn the model, then end the turn. Threshold to be measured.</td></tr>
+<tr><td>Limits</td><td>Steps, cost, time and output tokens. All adjustable and removable; near a limit the model is told to wrap up.</td></tr>
+<tr><td>Compaction</td><td>Never separates a call from its result; skipped if it would not shrink; its cost is counted.</td></tr>
+<tr><td>Ending</td><td>Recorded as one of: done, aborted, limit reached, error.</td></tr>
+</table></div>
+<pre>turn(input):
+  append(input)
+  loop:
+    apply(steering); check(limits); maybe_compact()
+    reply = stream(system, tools, messages)     // every attempt recorded
+    append(reply)
+    if reply.failed: end("error")
+    if no tool calls: break
+    for call in reply.calls:                    // reads may run in parallel
+      result = call.truncated ? error : gate(call) then execute(call)
+      append(result)                            // exactly one per call
+  end("done"); start_next(queued)</pre>
+
+<h2 id="tools">Tools <span class="tag decided">tool set decided</span></h2>
+<p>Built-in tools are separate modules that can be turned off. A failure is a result the model reads, never a crash. Cut output says what was cut and how to get the rest.</p>
+<div class="tablewrap"><table>
+<tr><th>Tool</th><th>Does</th><th>Effect</th><th>Output cap</th><th>Guards</th></tr>
+<tr><td><code>read</code></td><td>read a file, range or image</td><td>read</td><td>16 KiB or 400 lines</td><td>continuation hint</td></tr>
+<tr><td><code>grep</code></td><td>search contents</td><td>read</td><td>200 hits or 16 KiB</td><td>file list first</td></tr>
+<tr><td><code>glob</code></td><td>find files by name</td><td>read</td><td>500 paths</td><td>respects ignore rules</td></tr>
+<tr><td><code>edit</code></td><td>replace an exact string</td><td>write</td><td>diff</td><td>read first; content unchanged since; unique match; syntax check after</td></tr>
+<tr><td><code>write</code></td><td>create or replace a file</td><td>write</td><td>diff</td><td>read first if it exists</td></tr>
+<tr><td><code>bash</code></td><td>run a command</td><td>exec</td><td>capped, full output kept</td><td>sandbox or ask; timeout; no interactive input; background processes</td></tr>
+<tr><td><code>web_fetch</code></td><td>fetch a page as text</td><td>network</td><td>2 MB fetched</td><td>address checked, again on each redirect</td></tr>
+<tr><td><code>web_search</code> (optional)</td><td>search the web</td><td>network</td><td>capped</td><td>needs a search provider and key</td></tr>
+<tr><td><code>skill</code></td><td>load a skill's instructions</td><td>read</td><td>one file</td><td>only trusted skills</td></tr>
+<tr><td>MCP tools</td><td>whatever a server offers</td><td>as declared</td><td>capped</td><td>ask unless allowed</td></tr>
+<tr><td><code>traces</code> <span class="tag open">later</span></td><td>search past sessions</td><td>read</td><td>capped</td><td>redacted data only</td></tr>
+</table></div>
+<p>Caps come from v1. Shell commands time out after 2 minutes by default, up to 1 hour on request; long-running ones run in the background with a way to read output and stop them. No built-in to-do or ask-the-user tool. The shell tool is covered below.</p>
+<p>A tool is defined by a name, description, input schema, declared effects and an execute function.</p>
+
+<h3>Edit and write <span class="tag open">design open, to optimise later</span></h3>
+<p>The table below is a starting point from research, not an agreed design.</p>
+<p>No edit format is best for every model, so the default is string replacement, with an <code>apply_patch</code> variant for models trained on it.</p>
+<div class="tablewrap"><table>
+<tr><th>Concern</th><th>Design</th></tr>
+<tr><td>Input</td><td>several replacements in one call; all apply or none</td></tr>
+<tr><td>Matching</td><td>exact → line endings → trailing space and punctuation → consistent indentation shift. Must be unique; never similarity-based</td></tr>
+<tr><td>Failure</td><td>shows the closest region or every match, or says it was already applied</td></tr>
+<tr><td>Checks</td><td>rejects "rest unchanged" placeholders and new syntax errors</td></tr>
+<tr><td>Changed file</td><td><code>edit</code> proceeds only on an exact unique match and says so; <code>write</code> requires a current read</td></tr>
+<tr><td>Success</td><td>returns the changed lines</td></tr>
+</table></div>
+<p>To be tested with our own editing benchmark; wrong-place edits must be zero. Detail: <a href="../research/10-edit-tools.md">edit tool research</a>.</p>
+
+<h3>Bash <span class="tag decided">decided</span></h3>
+<div class="tablewrap"><table>
+<tr><th>Choice</th><th>Outcome</th></tr>
+<tr><td>Process model</td><td>new process per command; one still running when the wait ends becomes a session to poll, type into or stop</td></tr>
+<tr><td>What persists</td><td>the working directory only</td></tr>
+<tr><td>Safety boundary</td><td>OS sandbox (prototype S3 still to prove it); command allow lists never switch it off</td></tr>
+<tr><td>Output</td><td>capped at start and end, saved whole, never summarised</td></tr>
+</table></div>
+<p>Detail: <a href="../research/11-bash-tool.md">bash tool research</a>.</p>
+
+<h2 id="permissions">Permissions <span class="tag decided">decided</span></h2>
+<pre>check input → declared effects → rules (deny first) → mode → ask → snapshot → run</pre>
+<p>Any error in this chain denies. The operating-system sandbox still has to be proven. <span class="tag open">prototype S3</span></p>
+<div class="tablewrap"><table>
+<tr><th>Mode</th><th>File edits</th><th>Commands</th></tr>
+<tr><td><code>ask</code></td><td>ask</td><td>sandbox cannot write to the project; anything more asks</td></tr>
+<tr><td><code>workspace</code> (default)</td><td>run</td><td>run in the sandbox; leaving it asks</td></tr>
+<tr><td><code>full</code></td><td>run</td><td>run unsandboxed; for containers and benchmarks</td></tr>
+<tr><td>no one to ask</td><td colspan="2">anything that would ask is denied</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Secrets</td><td>reading <code>~/.ssh</code>, cloud credentials and Aiden's key file is blocked, except in <code>full</code>; so is the trace folder</td></tr>
+<tr><td>Protected from writing</td><td>Git hooks and settings, and Aiden's settings and skill folders, ask or are refused</td></tr>
+<tr><td>Network in the sandbox</td><td>off; a command that needs it asks and says why</td></tr>
+<tr><td><code>git commit</code></td><td>asks, since it writes inside <code>.git</code></td></tr>
+<tr><td>Remembered approvals</td><td>once, session or project; never global by default</td></tr>
+</table></div>
+
+<h2 id="extensions">Extensions <span class="tag decided">decided</span></h2>
+<div class="tablewrap"><table>
+<tr><th>Level</th><th>Format</th><th>Adds</th></tr>
+<tr><td>Instructions</td><td><code>AGENTS.md</code></td><td>project guidance</td></tr>
+<tr><td>Skills</td><td><code>SKILL.md</code> folders</td><td>procedures, loaded when needed</td></tr>
+<tr><td>Tools</td><td>MCP servers</td><td>external tools, in a separate process</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Global and project</td><td>each of the three, and settings, can be set for you (<code>~/.aiden/</code>) or for a project</td></tr>
+<tr><td>Trust</td><td>project skills and MCP servers ask on first use, and again when changed</td></tr>
+<tr><td>Installing</td><td>from a local folder or Git, pinned to one version; no marketplace</td></tr>
+<tr><td>Many MCP tools</td><td>you pick which are on</td></tr>
+<tr><td>Formats</td><td>open formats for skills and packaging; anything of our own is marked experimental</td></tr>
+</table></div>
+<p><span class="tag proposed">proposed</span> Project settings override global ones, except that a project may only tighten permissions, never loosen them. API keys are global only.</p>
+<h3>Deferred to phase 2</h3>
+<ul>
+<li><strong>Code extensions</strong> (TypeScript: tools, hooks, commands, trace analysis), after a way to verify that code is safe to run exists.</li>
+<li><strong>Aiden writing its own extensions</strong>, kept off until you turn each one on.</li>
+</ul>
+
+<h2 id="traces">Traces <span class="tag decided">decided</span></h2>
+<p>One append-only log per session is the record, and the UI draws from the same records it writes. Large content is stored once by its hash; a SQLite index can be deleted and rebuilt. Everything stays on your machine, readable only by your user.</p>
+<div class="tablewrap"><table>
+<tr><th>Recorded</th><th>Includes</th></tr>
+<tr><td>Each model call</td><td>exact input, system prompt, tool definitions, settings, output, usage, cost, timing, retries</td></tr>
+<tr><td>Each tool call</td><td>arguments, full result, what the model saw, duration</td></tr>
+<tr><td>Decisions</td><td>approvals with who decided and the diff</td></tr>
+<tr><td>Context</td><td>compactions, injected notices, loaded skills, project state</td></tr>
+</table></div>
+<div class="tablewrap"><table>
+<tr><th>Feature</th><th>Meaning</th><th>First release</th></tr>
+<tr><td>Replay</td><td>scrub the session as recorded</td><td>yes</td></tr>
+<tr><td>Context view</td><td>exactly what the model saw at any step, and what changed</td><td>yes</td></tr>
+<tr><td>Re-run</td><td>send one call again with another model or prompt</td><td>next</td></tr>
+<tr><td>Fork</td><td>restart from a step in a separate copy of the project</td><td>next</td></tr>
+</table></div>
+<p>Only replay and the context view are exact. Re-run and fork are new runs, since models do not repeat themselves.</p>
+<div class="tablewrap"><table>
+<tr><th>Concern</th><th>Rule</th></tr>
+<tr><td>Secrets</td><td>hidden before writing; no original kept. Best effort, and re-running an affected session is not exact</td></tr>
+<tr><td>Raw provider responses</td><td>not kept, except while debugging is on</td></tr>
+<tr><td>Retention</td><td>large outputs, snapshots and images 90 days, with a size limit you can set; messages, numbers and learnings kept until you delete them</td></tr>
+<tr><td>Undo points</td><td>a snapshot before each step that can change files. Ignored files, databases and remote changes are not covered</td></tr>
+<tr><td>Access by commands</td><td>the trace folder is unreadable and unwritable to commands Aiden runs</td></tr>
+<tr><td>Import</td><td>other tools' sessions later</td></tr>
+<tr><td>Export</td><td>benchmark format (ATIF) first; message contents left out unless asked</td></tr>
+</table></div>
+<p>Detail: <a href="../specs/02-traces.md">trace spec</a>.</p>
+
+<h2 id="app">App and CLI <span class="tag decided">decided</span></h2>
+<div class="tablewrap"><table>
+<tr><th>Surface</th><th>First release</th></tr>
+<tr><td>Chat</td><td>projects or a scratch folder, streaming, approvals, resume; queue, steer or stop while it runs</td></tr>
+<tr><td>Traces</td><td>session timeline, search, what the model saw, changes, marks</td></tr>
+<tr><td>Files and changes</td><td>file tree with Git status, read-only viewer, combined diff with line comments sent as one batch; click a changed line to see the step that wrote it</td></tr>
+<tr><td>Pull requests</td><td>open pull requests, checks and review comments through <code>gh</code>; commit, push and create-PR are your buttons</td></tr>
+<tr><td>Learnings</td><td>review, edit, approve, roll back</td></tr>
+<tr><td>Sessions</td><td>several can run in the background, with a notification when one needs approval</td></tr>
+<tr><td>CLI</td><td>one-shot and resume, prompt from stdin, JSON events, trace export</td></tr>
+</table></div>
+<p>Not in the first release: built-in terminal or editor, side-by-side sessions, auto-fix and merge-when-ready. Worktree per session is offered, off by default. Detail: <a href="../specs/03-desktop-app.md">app spec</a>, <a href="../research/12-app-code-surfaces.md">research</a>.</p>
+
+<h2 id="learning">Learning <span class="tag decided">starting point</span></h2>
+<p>You select steps in a trace and turn them into a learning, linked to that evidence. Nothing is active unless you approved it. No learning can ever widen permissions.</p>
+<div class="tablewrap"><table>
+<tr><th>Choice</th><th>First release</th></tr>
+<tr><td>Default scope</td><td>this project; "all my projects" as an option</td></tr>
+<tr><td>Kinds</td><td>rules, facts and skills; checks come with re-run</td></tr>
+<tr><td>Deleting a session</td><td>learnings stay with a short hidden excerpt; "delete everything" removes it</td></tr>
+<tr><td>Searching past sessions</td><td>later; project only, read only</td></tr>
+<tr><td>Team sharing</td><td>later, as an export to a skill folder</td></tr>
+<tr><td>Model-proposed learnings</td><td>deferred (D4)</td></tr>
+<tr><td>Claims</td><td>only where a learning was used, never that it helped</td></tr>
+</table></div>
+<p>This is the area with the most to learn by experiment, so the pieces are kept separable. Whether learnings raise scores is unproven. Detail: <a href="../specs/04-learning.md">learning spec</a>.</p>
+
+<h2 id="benchmarks">Benchmarks <span class="tag proposed">proposed</span></h2>
+<div class="tablewrap"><table>
+<tr><th>Benchmark</th><th>Covers</th><th>Publish</th><th>Est. per full run</th></tr>
+<tr><td>Terminal-Bench 2.1 (89 tasks)</td><td>coding, terminal</td><td>public runs on Harbor Hub; official board closed</td><td>~$276 to ~$774</td></tr>
+<tr><td>Harbor-Index (80 tasks)</td><td>general work</td><td>open leaderboard; new harnesses unconfirmed</td><td>~$240 to ~$2,000, plus judge</td></tr>
+<tr><td>Continual Learning Bench (later)</td><td>learning over episodes</td><td>not checked</td><td>not estimated</td></tr>
+</table></div>
+<p>Tune on a separate development set; run these only at releases. Detail: <a href="../BENCHMARKS.md">benchmarks document</a>.</p>
+
+<h2 id="roadmap">Roadmap and risks <span class="tag decided">decided</span></h2>
+<div class="tablewrap"><table>
+<tr><th>Step</th><th>Delivers</th></tr>
+<tr><td>M0</td><td>tag and remove v1 after saving its test cases; frozen formats; prototypes S3 and S4</td></tr>
+<tr><td>M1</td><td>core loop, tools, permissions, trace store</td></tr>
+<tr><td>M2</td><td>CLI, Harbor adapter, first baseline</td></tr>
+<tr><td>M2b</td><td>our own editing benchmark to tune <code>edit</code> and <code>bash</code></td></tr>
+<tr><td>M3</td><td>desktop chat, changes, file tree, diff with line comments (S5 first)</td></tr>
+<tr><td>M4</td><td>traces page, line-to-step links (S2 first)</td></tr>
+<tr><td>M5</td><td>skills, MCP, settings, pull request view</td></tr>
+<tr><td>M6</td><td>learnings</td></tr>
+<tr><td>M7, M8</td><td>re-run, fork, compare; first published results</td></tr>
+</table></div>
+<p>No durations; the first milestone will be measured. Distribution: GitHub Releases with checksums and an install script, no Apple Developer account. Not scheduled (phase 2): code extensions, Aiden writing extensions, model-written learnings, auto-fix and merge, subagents, always-on agent, Linux and Windows. Needed before M2: Docker, API keys and budget, model choice. <a href="../specs/06-roadmap.md">Roadmap spec</a>.</p>
+<div class="tablewrap"><table>
+<tr><th>Prototype</th><th>Question</th><th>When</th></tr>
+<tr><td>S2</td><td>Does a 10,000-event trace scroll smoothly?</td><td>start of M4</td></tr>
+<tr><td>S3</td><td>Do real builds work inside the sandbox?</td><td>M0</td></tr>
+<tr><td>S4</td><td>Does <code>pi-ai</code> expose enough for complete traces?</td><td>M0</td></tr>
+<tr><td>S5</td><td>Does the app build, install by script and run on a clean account?</td><td>start of M3</td></tr>
+</table></div>
+<p>Main risk: a harness, an app, a trace product and a learning system is a lot at once. Cut comparison features first; never cut trace capture.</p>
+
+<h2 id="logs">Logs</h2>
+<ul>
+  <li><a href="log/2026-12-18-m0.md">18 December 2026 (later)</a>: M0 results, prototypes S3 and S4</li>
+  <li><a href="log/2026-12-18.md">18 December 2026</a>: permissions agreed</li>
+  <li><a href="log/2026-12-17.md">17 December 2026</a>: this report created</li>
+  <li><a href="log/2026-12-16.md">16 December 2026</a>: analysis, research, specs, first decisions, benchmarks</li>
+</ul>
+<p>Source documents: <a href="../README.md">planning pack</a> · <a href="../LEARN.md">what v1 taught us</a> · <a href="../specs/01-architecture.md">architecture spec</a> · <a href="../specs/06-roadmap.md">roadmap</a></p>
+</main>
+</div>
+</body>
+</html>

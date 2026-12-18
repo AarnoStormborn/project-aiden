@@ -1,0 +1,91 @@
+{
+ "area": "loop",
+ "source": "tests/test_loop.py @ v1-python",
+ "about": "The loop state machine, driven by a scripted fake provider.",
+ "tests": [
+  {
+   "name": "test_text_only_answer_finishes_in_one_turn",
+   "invariant": "text only answer finishes in one turn"
+  },
+  {
+   "name": "test_events_are_emitted_in_order",
+   "invariant": "events are emitted in order"
+  },
+  {
+   "name": "test_tool_call_is_executed_and_result_fed_back",
+   "invariant": "tool call is executed and result fed back"
+  },
+  {
+   "name": "test_results_are_returned_in_call_order",
+   "invariant": "Determinism: results must match call order even if a tool were slow."
+  },
+  {
+   "name": "test_truncated_tool_call_is_never_executed",
+   "invariant": "Rule 1: partial streamed arguments must fail, not run."
+  },
+  {
+   "name": "test_provider_error_stops_the_loop_and_is_reported",
+   "invariant": "provider error stops the loop and is reported"
+  },
+  {
+   "name": "test_turn_ceiling_stops_a_looping_agent",
+   "invariant": "A tool-calling loop must terminate and say why."
+  },
+  {
+   "name": "test_cost_ceiling_stops_before_the_next_turn",
+   "invariant": "cost ceiling stops before the next turn"
+  },
+  {
+   "name": "test_provider_diagnostic_is_surfaced",
+   "invariant": "A cap must leave a trace (research/02 §3)."
+  },
+  {
+   "name": "test_unknown_tool_does_not_kill_the_run",
+   "invariant": "unknown tool does not kill the run"
+  },
+  {
+   "name": "test_usage_and_cost_accumulate_across_turns",
+   "invariant": "usage and cost accumulate across turns"
+  },
+  {
+   "name": "test_session_records_the_whole_run",
+   "invariant": "session records the whole run"
+  },
+  {
+   "name": "test_session_is_created_outside_the_project",
+   "invariant": "session is created outside the project"
+  },
+  {
+   "name": "test_provided_session_is_reused_not_recreated",
+   "invariant": "provided session is reused not recreated"
+  },
+  {
+   "name": "test_run_end_is_written_even_when_the_provider_fails",
+   "invariant": "run end is written even when the provider fails"
+  },
+  {
+   "name": "test_wrap_up_notice_is_injected_near_the_turn_ceiling",
+   "invariant": "Measured need: the agent had the answer by turn 5 and still hit the ceiling."
+  },
+  {
+   "name": "test_no_wrap_up_notice_when_plenty_of_turns_remain",
+   "invariant": "no wrap up notice when plenty of turns remain"
+  },
+  {
+   "name": "test_wrap_up_notice_does_not_fire_on_the_first_turn_of_a_short_run",
+   "invariant": "Regression: a fixed threshold equal to the whole budget nudged on turn 1."
+  },
+  {
+   "name": "test_wrap_up_threshold_scales_down_for_short_budgets",
+   "invariant": "A 1-turn budget cannot nudge at all: there is no earlier turn to nudge from."
+  },
+  {
+   "name": "test_an_interrupted_run_is_recorded_as_aborted",
+   "invariant": "Regression: a Ctrl-C'd run logged `end_turn`, so a replay showed no sign of the interrupt."
+  },
+  {
+   "name": "test_a_keyboard_interrupt_is_also_recorded_as_aborted",
+   "invariant": "a keyboard interrupt is also recorded as aborted"
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "area": "config",
+ "source": "tests/test_config.py @ v1-python",
+ "about": "Config and storage-layout tests.",
+ "tests": [
+  {
+   "name": "test_project_slug_matches_pi_convention",
+   "invariant": "project slug matches pi convention"
+  },
+  {
+   "name": "test_project_slug_is_a_single_path_segment",
+   "invariant": "project slug is a single path segment"
+  },
+  {
+   "name": "test_session_dir_is_under_the_sessions_root",
+   "invariant": "session dir is under the sessions root"
+  },
+  {
+   "name": "test_session_id_is_sortable_and_unique",
+   "invariant": "session id is sortable and unique"
+  },
+  {
+   "name": "test_tool_budgets_are_tighter_than_pis_documented_defaults",
+   "invariant": "tool budgets are tighter than pis documented defaults"
+  },
+  {
+   "name": "test_default_model_is_a_resolvable_reference",
+   "invariant": "default model is a resolvable reference"
+  },
+  {
+   "name": "test_default_thinking_level_is_a_known_level",
+   "invariant": "default thinking level is a known level"
+  },
+  {
+   "name": "test_cost_and_turn_limits_are_finite",
+   "invariant": "cost and turn limits are finite"
+  },
+  {
+   "name": "test_ensure_dirs_creates_home_sessions_and_spill",
+   "invariant": "ensure dirs creates home sessions and spill"
+  },
+  {
+   "name": "test_storage_defaults_stay_outside_the_repo",
+   "invariant": "Sessions must not live in the working tree (they could be committed)."
+  }
+ ]
+}

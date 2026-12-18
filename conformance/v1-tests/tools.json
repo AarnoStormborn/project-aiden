@@ -1,0 +1,179 @@
+{
+ "area": "tools",
+ "source": "tests/test_tools.py @ v1-python",
+ "about": "Read-only tools: budgets, refusals, and never raising.",
+ "tests": [
+  {
+   "name": "test_registry_exposes_the_full_surface",
+   "invariant": "All seven the research specifies (research/02 §2)."
+  },
+  {
+   "name": "test_the_mutating_flag_matches_the_actual_tools",
+   "invariant": "The flag drives policy and approval, so a mislabelled tool is a security bug."
+  },
+  {
+   "name": "test_specs_are_valid_json_schema_shapes",
+   "invariant": "specs are valid json schema shapes"
+  },
+  {
+   "name": "test_unknown_tool_is_an_error_result_not_an_exception",
+   "invariant": "unknown tool is an error result not an exception"
+  },
+  {
+   "name": "test_non_object_arguments_are_rejected",
+   "invariant": "non object arguments are rejected"
+  },
+  {
+   "name": "test_a_buggy_tool_cannot_kill_the_run",
+   "invariant": "A tool bug is reported to the model; the run must survive it."
+  },
+  {
+   "name": "test_read_returns_numbered_lines",
+   "invariant": "read returns numbered lines"
+  },
+  {
+   "name": "test_read_pages_with_offset_and_hint",
+   "invariant": "read pages with offset and hint"
+  },
+  {
+   "name": "test_oversized_read_truncates_with_continuation_hint",
+   "invariant": "oversized read truncates with continuation hint"
+  },
+  {
+   "name": "test_fully_read_file_is_not_flagged_truncated",
+   "invariant": "Do not cry wolf: a complete read must report truncated=False with no hint."
+  },
+  {
+   "name": "test_read_byte_budget_truncates_within_a_single_window",
+   "invariant": "A window whose bytes exceed the budget is cut and says so explicitly."
+  },
+  {
+   "name": "test_read_refuses_binary_files",
+   "invariant": "read refuses binary files"
+  },
+  {
+   "name": "test_read_refuses_paths_outside_cwd",
+   "invariant": "read refuses paths outside cwd"
+  },
+  {
+   "name": "test_read_refuses_absolute_path_outside_cwd",
+   "invariant": "read refuses absolute path outside cwd"
+  },
+  {
+   "name": "test_read_refuses_symlink_escaping_the_tree",
+   "invariant": "read refuses symlink escaping the tree"
+  },
+  {
+   "name": "test_read_missing_file_is_a_clear_error",
+   "invariant": "read missing file is a clear error"
+  },
+  {
+   "name": "test_read_directory_lists_entries_instead_of_failing",
+   "invariant": "read directory lists entries instead of failing"
+  },
+  {
+   "name": "test_read_offset_past_eof_is_reported",
+   "invariant": "read offset past eof is reported"
+  },
+  {
+   "name": "test_read_records_content_hash_for_future_edit_guard",
+   "invariant": "read records content hash for future edit guard"
+  },
+  {
+   "name": "test_grep_default_files_first_is_cheap",
+   "invariant": "grep default files first is cheap"
+  },
+  {
+   "name": "test_grep_content_mode_returns_line_numbers",
+   "invariant": "grep content mode returns line numbers"
+  },
+  {
+   "name": "test_grep_empty_result_is_explicit_not_blank",
+   "invariant": "A bare empty string reads as failure and derails the model (research/02 §3)."
+  },
+  {
+   "name": "test_grep_context_is_opt_in",
+   "invariant": "grep context is opt in"
+  },
+  {
+   "name": "test_grep_invalid_regex_is_an_error_result",
+   "invariant": "grep invalid regex is an error result"
+  },
+  {
+   "name": "test_grep_rejects_unknown_mode",
+   "invariant": "grep rejects unknown mode"
+  },
+  {
+   "name": "test_grep_requires_a_pattern",
+   "invariant": "grep requires a pattern"
+  },
+  {
+   "name": "test_grep_refuses_paths_outside_cwd",
+   "invariant": "grep refuses paths outside cwd"
+  },
+  {
+   "name": "test_grep_truncates_at_the_hit_cap",
+   "invariant": "grep truncates at the hit cap"
+  },
+  {
+   "name": "test_grep_skips_noise_directories",
+   "invariant": "grep skips noise directories"
+  },
+  {
+   "name": "test_glob_finds_files_by_pattern",
+   "invariant": "glob finds files by pattern"
+  },
+  {
+   "name": "test_glob_empty_result_is_explicit",
+   "invariant": "glob empty result is explicit"
+  },
+  {
+   "name": "test_glob_rejects_parent_traversal",
+   "invariant": "glob rejects parent traversal"
+  },
+  {
+   "name": "test_glob_rejects_absolute_pattern",
+   "invariant": "glob rejects absolute pattern"
+  },
+  {
+   "name": "test_glob_truncates_at_the_path_cap",
+   "invariant": "glob truncates at the path cap"
+  },
+  {
+   "name": "test_resolve_in_cwd_accepts_nested_relative_paths",
+   "invariant": "resolve in cwd accepts nested relative paths"
+  },
+  {
+   "name": "test_resolve_in_cwd_rejects_empty_path",
+   "invariant": "resolve in cwd rejects empty path"
+  },
+  {
+   "name": "test_grep_enforces_a_byte_budget_and_spills",
+   "invariant": "The hit cap alone is not a budget: long lines can still blow the window."
+  },
+  {
+   "name": "test_grep_does_not_spill_small_results",
+   "invariant": "grep does not spill small results"
+  },
+  {
+   "name": "test_glob_skips_local_scratch_directories",
+   "invariant": "glob skips local scratch directories"
+  },
+  {
+   "name": "test_grep_paths_are_relative_to_the_working_directory",
+   "invariant": "Absolute paths are long, wrap badly, and are not what `read` expects."
+  },
+  {
+   "name": "test_grep_paths_stay_relative_when_the_search_root_is_a_file",
+   "invariant": "Regression: stripping the search root failed here, because ripgrep emits '<file>:<line>:'."
+  },
+  {
+   "name": "test_cap_text_respects_the_budget_for_one_enormous_line",
+   "invariant": "Regression: the \"keep at least one line\" fallback returned the whole line, defeating the cap."
+  },
+  {
+   "name": "test_cap_text_still_keeps_what_fits",
+   "invariant": "Within budget, the text is returned verbatim — including its trailing newline."
+  }
+ ]
+}

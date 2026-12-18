@@ -1,0 +1,47 @@
+{
+ "area": "sse",
+ "source": "tests/providers/test_sse.py @ v1-python",
+ "about": "",
+ "tests": [
+  {
+   "name": "test_single_event",
+   "invariant": "single event"
+  },
+  {
+   "name": "test_multi_line_data_joined_with_newline",
+   "invariant": "multi line data joined with newline"
+  },
+  {
+   "name": "test_comments_and_unknown_fields_ignored",
+   "invariant": "comments and unknown fields ignored"
+  },
+  {
+   "name": "test_chunk_boundary_splits_mid_field",
+   "invariant": "chunk boundary splits mid field"
+  },
+  {
+   "name": "test_chunk_boundary_inside_crlf",
+   "invariant": "chunk boundary inside crlf"
+  },
+  {
+   "name": "test_value_leading_space_stripped_once",
+   "invariant": "value leading space stripped once"
+  },
+  {
+   "name": "test_finish_flushes_unterminated_event",
+   "invariant": "finish flushes unterminated event"
+  },
+  {
+   "name": "test_multiple_events_in_one_chunk",
+   "invariant": "multiple events in one chunk"
+  },
+  {
+   "name": "test_done_sentinel_preserved_verbatim",
+   "invariant": "done sentinel preserved verbatim"
+  },
+  {
+   "name": "test_async_iter_sse_roundtrip",
+   "invariant": "async iter sse roundtrip"
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "area": "session",
+ "source": "tests/test_session.py @ v1-python",
+ "about": "Session log: append-only JSONL, chained ids, crash tolerance.",
+ "tests": [
+  {
+   "name": "test_create_writes_header_then_chains_ids",
+   "invariant": "create writes header then chains ids"
+  },
+  {
+   "name": "test_every_line_is_valid_json_with_required_fields",
+   "invariant": "every line is valid json with required fields"
+  },
+  {
+   "name": "test_header_records_provenance",
+   "invariant": "A run must be attributable to a model, a cwd and a harness version."
+  },
+  {
+   "name": "test_sessions_never_written_inside_the_repo",
+   "invariant": "A transcript must not be committable (AGENTS.md rule 6)."
+  },
+  {
+   "name": "test_partial_final_line_is_tolerated",
+   "invariant": "A crashed run leaves a truncated last line; the rest must stay readable."
+  },
+  {
+   "name": "test_reopen_reconstructs_entries",
+   "invariant": "reopen reconstructs entries"
+  },
+  {
+   "name": "test_tool_result_payload_is_round_trippable",
+   "invariant": "tool result payload is round trippable"
+  },
+  {
+   "name": "test_list_sessions_newest_first",
+   "invariant": "list sessions newest first"
+  },
+  {
+   "name": "test_list_sessions_empty_for_unknown_project",
+   "invariant": "list sessions empty for unknown project"
+  },
+  {
+   "name": "test_entry_json_round_trip",
+   "invariant": "entry json round trip"
+  }
+ ]
+}

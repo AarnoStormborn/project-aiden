@@ -1,0 +1,123 @@
+{
+ "area": "transports",
+ "source": "tests/providers/test_transports.py @ v1-python",
+ "about": "Fixture-driven transport tests: no network, real recorded-stream shapes.",
+ "tests": [
+  {
+   "name": "test_anthropic_request_shape_and_auth_header",
+   "invariant": "anthropic request shape and auth header"
+  },
+  {
+   "name": "test_anthropic_oauth_token_switches_to_bearer",
+   "invariant": "anthropic oauth token switches to bearer"
+  },
+  {
+   "name": "test_anthropic_proxy_base_url_gets_v1_messages",
+   "invariant": "anthropic proxy base url gets v1 messages"
+  },
+  {
+   "name": "test_anthropic_message_conversion_tool_flow",
+   "invariant": "anthropic message conversion tool flow"
+  },
+  {
+   "name": "test_anthropic_image_block",
+   "invariant": "anthropic image block"
+  },
+  {
+   "name": "test_anthropic_stream_fixture",
+   "invariant": "anthropic stream fixture"
+  },
+  {
+   "name": "test_anthropic_error_event_becomes_terminal_stop",
+   "invariant": "anthropic error event becomes terminal stop"
+  },
+  {
+   "name": "test_deepseek_compat_flags_are_honoured",
+   "invariant": "deepseek compat flags are honoured"
+  },
+  {
+   "name": "test_reasoning_content_replayed_when_required",
+   "invariant": "reasoning content replayed when required"
+  },
+  {
+   "name": "test_openai_default_uses_developer_role_and_max_completion_tokens",
+   "invariant": "openai default uses developer role and max completion tokens"
+  },
+  {
+   "name": "test_openai_completions_stream_fixture",
+   "invariant": "openai completions stream fixture"
+  },
+  {
+   "name": "test_truncated_tool_arguments_are_detected_not_executed",
+   "invariant": "max_tokens mid-tool-call must leave unusable args, and stop_reason=max_tokens."
+  },
+  {
+   "name": "test_openai_error_payload_becomes_terminal_stop",
+   "invariant": "openai error payload becomes terminal stop"
+  },
+  {
+   "name": "test_responses_request_shape",
+   "invariant": "responses request shape"
+  },
+  {
+   "name": "test_responses_tool_result_becomes_function_call_output",
+   "invariant": "responses tool result becomes function call output"
+  },
+  {
+   "name": "test_responses_stream_fixture",
+   "invariant": "responses stream fixture"
+  },
+  {
+   "name": "test_stream_driver_end_to_end_with_fake_response",
+   "invariant": "Full stream() path including retry-free happy path, via a stubbed connection."
+  },
+  {
+   "name": "test_stream_reports_auth_failure_as_stop_event",
+   "invariant": "stream reports auth failure as stop event"
+  },
+  {
+   "name": "test_cost_computation_and_usage_addition",
+   "invariant": "cost computation and usage addition"
+  },
+  {
+   "name": "test_opencode_session_header_is_sent",
+   "invariant": "Regression: opencode-go rejects requests without x-opencode-session."
+  },
+  {
+   "name": "test_non_opencode_provider_gets_no_session_header",
+   "invariant": "non opencode provider gets no session header"
+  },
+  {
+   "name": "test_stream_closes_response_without_async_context_manager",
+   "invariant": "Regression: httpx responses from send(stream=True) are not async context managers."
+  },
+  {
+   "name": "test_stream_auto_generates_session_id_for_opencode",
+   "invariant": "stream auto generates session id for opencode"
+  },
+  {
+   "name": "test_reasoning_exhausting_budget_is_reported_not_silent",
+   "invariant": "A cap must leave a trace (research/02 §3): empty text + reasoning tokens."
+  },
+  {
+   "name": "test_truncated_tool_call_marked_for_the_loop",
+   "invariant": "Truncated calls must be flagged so the loop fails them instead of executing."
+  },
+  {
+   "name": "test_well_formed_tool_call_not_marked_truncated",
+   "invariant": "well formed tool call not marked truncated"
+  },
+  {
+   "name": "test_transport_client_is_recreated_across_event_loops",
+   "invariant": "A cached transport must not reuse an httpx client from a closed event loop."
+  },
+  {
+   "name": "test_explicit_client_is_never_replaced_by_the_cache",
+   "invariant": "Callers that inject a client own its lifecycle."
+  },
+  {
+   "name": "test_an_overflow_reaches_the_loop_as_a_classified_kind",
+   "invariant": "The loop decides between compacting and aborting, so the *kind* has to survive the trip."
+  }
+ ]
+}

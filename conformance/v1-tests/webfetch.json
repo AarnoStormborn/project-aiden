@@ -1,0 +1,188 @@
+{
+ "area": "webfetch",
+ "source": "tests/test_webfetch.py @ v1-python",
+ "about": "web_fetch: the policy, the extractor, and the bounds.",
+ "tests": [
+  {
+   "name": "test_https_is_allowed",
+   "invariant": "https is allowed"
+  },
+  {
+   "name": "test_non_http_schemes_are_refused",
+   "invariant": "non http schemes are refused",
+   "cases": [
+    {
+     "names": "url",
+     "values": [
+      "file:///etc/passwd",
+      "ftp://host/x",
+      "data:text/plain,hi",
+      "gopher://x"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "test_this_machine_and_private_networks_are_refused",
+   "invariant": "A fetch must not reach the host it runs on, or the network it can see.",
+   "cases": [
+    {
+     "names": "url",
+     "values": [
+      "http://localhost:8080/admin",
+      "http://127.0.0.1:9200/",
+      "http://[::1]:8000/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://10.0.0.5/",
+      "http://192.168.1.1/",
+      "http://172.16.4.4/"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "test_a_public_address_is_allowed",
+   "invariant": "a public address is allowed"
+  },
+  {
+   "name": "test_a_name_that_resolves_to_loopback_is_refused",
+   "invariant": "Checking the hostname string alone is defeated by DNS; the resolved address is what counts."
+  },
+  {
+   "name": "test_a_name_that_resolves_to_the_metadata_endpoint_is_refused",
+   "invariant": "a name that resolves to the metadata endpoint is refused"
+  },
+  {
+   "name": "test_an_unresolvable_host_is_not_a_policy_failure",
+   "invariant": "Let the fetch fail with a network error it can explain, rather than pretending to decide."
+  },
+  {
+   "name": "test_the_allowlist_marks_the_decision",
+   "invariant": "the allowlist marks the decision"
+  },
+  {
+   "name": "test_a_subdomain_of_an_allowlisted_host_counts",
+   "invariant": "a subdomain of an allowlisted host counts"
+  },
+  {
+   "name": "test_a_lookalike_host_is_not_allowlisted",
+   "invariant": "`notdocs.python.org.attacker.com` must not match a `docs.python.org` rule."
+  },
+  {
+   "name": "test_a_url_without_a_host_is_refused",
+   "invariant": "a url without a host is refused"
+  },
+  {
+   "name": "test_the_allowlist_comes_from_the_environment",
+   "invariant": "the allowlist comes from the environment"
+  },
+  {
+   "name": "test_a_query_string_is_allowed_but_still_needs_approval",
+   "invariant": "A URL can carry data out; the gate cannot judge that, so it asks and shows the whole URL."
+  },
+  {
+   "name": "test_scripts_and_styles_are_dropped",
+   "invariant": "scripts and styles are dropped"
+  },
+  {
+   "name": "test_headings_become_markdown",
+   "invariant": "headings become markdown"
+  },
+  {
+   "name": "test_links_keep_their_target",
+   "invariant": "A link's href is often the most useful thing on the page."
+  },
+  {
+   "name": "test_lists_become_bullets",
+   "invariant": "lists become bullets"
+  },
+  {
+   "name": "test_code_blocks_are_preserved_verbatim",
+   "invariant": "code blocks are preserved verbatim"
+  },
+  {
+   "name": "test_navigation_is_dropped",
+   "invariant": "navigation is dropped"
+  },
+  {
+   "name": "test_an_article_region_is_preferred_when_substantial",
+   "invariant": "an article region is preferred when substantial"
+  },
+  {
+   "name": "test_a_stub_article_does_not_hide_the_page",
+   "invariant": "A teaser <article> is worse than the whole document."
+  },
+  {
+   "name": "test_malformed_html_still_yields_what_it_can",
+   "invariant": "malformed html still yields what it can"
+  },
+  {
+   "name": "test_whitespace_is_collapsed",
+   "invariant": "whitespace is collapsed"
+  },
+  {
+   "name": "test_the_title_is_extracted",
+   "invariant": "the title is extracted"
+  },
+  {
+   "name": "test_a_page_is_fetched_and_extracted",
+   "invariant": "a page is fetched and extracted"
+  },
+  {
+   "name": "test_plain_text_is_passed_through",
+   "invariant": "plain text is passed through"
+  },
+  {
+   "name": "test_a_binary_response_is_refused_with_its_type",
+   "invariant": "a binary response is refused with its type"
+  },
+  {
+   "name": "test_an_http_error_is_reported_with_its_status",
+   "invariant": "an http error is reported with its status"
+  },
+  {
+   "name": "test_a_timeout_is_reported",
+   "invariant": "a timeout is reported"
+  },
+  {
+   "name": "test_output_is_capped_with_a_spill_path",
+   "invariant": "output is capped with a spill path"
+  },
+  {
+   "name": "test_a_response_larger_than_the_reading_limit_says_so",
+   "invariant": "a response larger than the reading limit says so"
+  },
+  {
+   "name": "test_the_same_url_is_fetched_once",
+   "invariant": "the same url is fetched once"
+  },
+  {
+   "name": "test_a_refused_url_never_makes_a_request",
+   "invariant": "The policy check must come before the network, not after."
+  },
+  {
+   "name": "test_missing_url_is_refused",
+   "invariant": "missing url is refused"
+  },
+  {
+   "name": "test_a_non_allowlisted_host_needs_approval",
+   "invariant": "a non allowlisted host needs approval"
+  },
+  {
+   "name": "test_an_allowlisted_host_does_not",
+   "invariant": "an allowlisted host does not"
+  },
+  {
+   "name": "test_an_allowlisted_host_has_no_preview",
+   "invariant": "an allowlisted host has no preview"
+  },
+  {
+   "name": "test_the_preview_shows_the_whole_url_and_why",
+   "invariant": "A query string can carry data out, so the user must see the URL in full."
+  },
+  {
+   "name": "test_web_fetch_is_not_mutating",
+   "invariant": "It changes nothing locally, so it is not gated by the write path — the fetch policy governs it."
+  }
+ ]
+}

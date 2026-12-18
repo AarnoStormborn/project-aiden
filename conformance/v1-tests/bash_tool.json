@@ -1,0 +1,95 @@
+{
+ "area": "bash_tool",
+ "source": "tests/test_bash_tool.py @ v1-python",
+ "about": "The bash tool: bounds on time, output and input, and the gate it goes through.",
+ "tests": [
+  {
+   "name": "test_a_command_runs_and_reports_its_exit_code",
+   "invariant": "a command runs and reports its exit code"
+  },
+  {
+   "name": "test_a_failing_command_is_an_error_result_not_an_exception",
+   "invariant": "a failing command is an error result not an exception"
+  },
+  {
+   "name": "test_the_working_directory_is_the_project",
+   "invariant": "Compare resolved paths: on macOS /tmp is /private/tmp, and the shell reports the real one."
+  },
+  {
+   "name": "test_stderr_is_included",
+   "invariant": "stderr is included"
+  },
+  {
+   "name": "test_an_empty_command_is_refused",
+   "invariant": "an empty command is refused"
+  },
+  {
+   "name": "test_the_command_is_recorded_in_meta",
+   "invariant": "the command is recorded in meta"
+  },
+  {
+   "name": "test_stdin_is_closed_so_interactive_commands_fail_fast",
+   "invariant": "An interactive command would hang the run; research/02 §7 says it needs background+poll."
+  },
+  {
+   "name": "test_a_command_that_never_exits_is_killed",
+   "invariant": "a command that never exits is killed"
+  },
+  {
+   "name": "test_the_timeout_kills_the_whole_process_group",
+   "invariant": "A shell that leaves children running is worse than no timeout at all."
+  },
+  {
+   "name": "test_timeout_is_clamped_to_the_ceiling",
+   "invariant": "timeout is clamped to the ceiling"
+  },
+  {
+   "name": "test_killing_reports_partial_output",
+   "invariant": "killing reports partial output"
+  },
+  {
+   "name": "test_huge_output_is_elided_with_a_head_and_tail",
+   "invariant": "huge output is elided with a head and tail"
+  },
+  {
+   "name": "test_very_large_output_spills_to_a_file",
+   "invariant": "very large output spills to a file"
+  },
+  {
+   "name": "test_small_output_is_not_elided",
+   "invariant": "small output is not elided"
+  },
+  {
+   "name": "test_read_only_commands_do_not_need_approval",
+   "invariant": "read only commands do not need approval"
+  },
+  {
+   "name": "test_unprovable_commands_need_approval",
+   "invariant": "unprovable commands need approval"
+  },
+  {
+   "name": "test_bash_is_registered_as_mutating",
+   "invariant": "bash is registered as mutating"
+  },
+  {
+   "name": "test_a_read_only_command_has_no_preview",
+   "invariant": "No preview means no approval prompt: there is nothing for a human to decide."
+  },
+  {
+   "name": "test_a_mutating_command_previews_the_command_and_the_reason",
+   "invariant": "a mutating command previews the command and the reason"
+  },
+  {
+   "name": "test_the_preview_includes_the_stated_purpose",
+   "invariant": "the preview includes the stated purpose"
+  },
+  {
+   "name": "test_the_checkpoint_limitation_is_recorded",
+   "invariant": "the checkpoint limitation is recorded"
+  },
+  {
+   "name": "test_bash_is_exposed_to_the_model",
+   "invariant": "bash is exposed to the model"
+  }
+ ]
+}

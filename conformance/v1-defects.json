@@ -1,0 +1,64 @@
+[
+ {
+  "id": "no-history",
+  "what": "Each question starts a fresh conversation",
+  "where": "aiden/loop.py:140",
+  "status": "verified by reading",
+  "v2 test": "a follow-up that depends on the first answer works, also after restart"
+ },
+ {
+  "id": "truncation-guard-dead",
+  "what": "complete() never sets truncated/diagnostic, so the guard against cut-off tool calls never fires",
+  "where": "aiden/providers/__init__.py:156, aiden/loop.py:211",
+  "status": "verified by reading",
+  "v2 test": "a cut-off tool call is never executed and gets an error result"
+ },
+ {
+  "id": "retry-unused",
+  "what": "retry.py is imported by nothing",
+  "where": "aiden/retry.py",
+  "status": "verified",
+  "v2 test": "a transient error is retried with backoff; every attempt is recorded"
+ },
+ {
+  "id": "cwd-providers-toml",
+  "what": "./providers.toml in the working directory is loaded and can repoint baseUrl, leaking an API key",
+  "where": "aiden/providers/catalog.py:197",
+  "status": "verified by reading",
+  "v2 test": "a project file cannot change where a key is sent"
+ },
+ {
+  "id": "approval-skipped-no-diff",
+  "what": "if diff is None the approval step is skipped",
+  "where": "aiden/loop.py ~626",
+  "status": "verified by reading, not reproduced",
+  "v2 test": "an action that cannot be previewed still asks, or is denied"
+ },
+ {
+  "id": "cache-double-billing",
+  "what": "cost adds input tokens and cache-read tokens, but OpenAI prompt_tokens already includes cached ones",
+  "where": "aiden/providers/types.py",
+  "status": "verified by reading",
+  "v2 test": "cost for a recorded OpenAI response matches the provider's own usage"
+ },
+ {
+  "id": "allow-list-not-a-boundary",
+  "what": "first-words allow lists treat commands that write as read-only",
+  "examples": [
+   "uniq in out",
+   "sort -o out in",
+   "sed -i s/a/b/ f",
+   "find . -fprint out",
+   "git -c core.pager='sh -c ...' log"
+  ],
+  "source": "arXiv 2611.29546 (ParseGap), v1 policy not tested against these",
+  "status": "research-reported",
+  "v2 test": "each example is unable to write outside the project when run in the sandbox (prototype S3)"
+ },
+ {
+  "id": "test-pollution",
+  "what": "tests write into the real ~/.aiden/sessions",
+  "status": "observed (about 247 files in one hour)",
+  "v2 test": "tests fail if the data directory resolves inside the real home folder"
+ }
+]

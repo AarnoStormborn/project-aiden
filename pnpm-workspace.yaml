@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "spikes/*"
+# protobufjs (pulled in by pi-ai) has a postinstall we do not need; stating it keeps `pnpm install` quiet.
+allowBuilds:
+  protobufjs: false
