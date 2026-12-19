@@ -228,7 +228,7 @@ export function ComposerView(p: ViewProps) {
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit("start"); } }} />
         <div className="cx-row">
           <div className="cx-l">
-            <PopButton cls={`cx-mode m-${choice.mode}`} ariaLabel="Permission mode" disabled={busy} title={busy ? lockMsg : "Permission mode"} label={<><i className={`cx-dot m-${choice.mode}`} />{MODE[choice.mode].label}<Chev /></>}
+            <PopButton cls={`cx-mode m-${choice.mode}`} ariaLabel="Permission mode" disabled={busy} title={busy ? lockMsg : "Permission mode"} label={<><i className={`cx-dot m-${choice.mode}`} /><span className="lbl">{MODE[choice.mode].label}</span><Chev /></>}
               content={(close) => <ModeMenu value={choice.mode} onPick={(m) => void p.onChoice({ mode: m })} close={close} />} />
             <PopButton ariaLabel="Model" disabled={busy} title={busy ? lockMsg : `${choice.provider} · ${choice.model || "choose a model"}`} narrow={false}
               label={<span className="cx-model">{model?.name ?? (choice.model || "Choose a model")}<Chev /></span>}

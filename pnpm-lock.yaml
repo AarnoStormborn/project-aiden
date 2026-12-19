@@ -26,6 +26,12 @@ importers:
       '@aiden/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@fontsource-variable/instrument-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/instrument-serif':
+        specifier: 5.3.1
+        version: 5.3.1
       marked:
         specifier: 18.4.2
         version: 18.4.2
@@ -466,6 +472,12 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource-variable/instrument-sans@5.3.1':
+    resolution: {integrity: sha512-wzGCv+XcXpLmEGHols6perKNHgP9yzf4Qvrr2Q7z10wb2SxAHmYJDsVzXSGhBrabKMalfFHBC0zOIL6MiGkK9A==}
+
+  '@fontsource/instrument-serif@5.3.1':
+    resolution: {integrity: sha512-Z1xRLMeqGfl774ebhwMG7LeOjheQVb/y8vonL7stYirkT/tKA506JJr2Pa0gwHBaiYMMf6CN+cw9bpPhBKdhHQ==}
 
   '@google/genai@3.6.1':
     resolution: {integrity: sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==}
@@ -2189,6 +2201,10 @@ snapshots:
     optional: true
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource-variable/instrument-sans@5.3.1': {}
+
+  '@fontsource/instrument-serif@5.3.1': {}
 
   '@google/genai@3.6.1(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))':
     dependencies:

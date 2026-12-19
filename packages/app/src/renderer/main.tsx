@@ -1,4 +1,6 @@
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource/instrument-serif/400.css";
 import "./styles.css";
 import { App } from "./App.tsx";
 import { RpcClient, serverUrl } from "./rpc.ts";

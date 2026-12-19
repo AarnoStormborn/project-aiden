@@ -9,7 +9,7 @@ export function App({ store }: { store: Store }) {
   const view = useStore(store, (s) => s.view); const errors = useStore(store, (s) => s.errors); const approvals = useStore(store, (s) => s.approvals); const currentId = useStore(store, (s) => s.currentId);
   const elsewhere = approvals.filter((a) => a.sessionId !== currentId);
   return (
-    <div className={`app ${view === "chat" ? "" : "nopanel"}`}>
+    <div className={`app ${view === "chat" && currentId ? "" : "nopanel"}`}>
       <Sidebar store={store} />
       <main className="main">
         {elsewhere.length > 0 && <button className="banner ask" onClick={() => void store.open(elsewhere[0]!.sessionId)}>{elsewhere.length} other session{elsewhere.length === 1 ? " needs" : "s need"} your approval. Open</button>}
@@ -18,7 +18,7 @@ export function App({ store }: { store: Store }) {
         {view === "traces" && <Traces store={store} />}
         {view === "settings" && <Settings store={store} />}
       </main>
-      {view === "chat" && <SidePanel store={store} />}
+      {view === "chat" && currentId && <SidePanel store={store} />}
     </div>
   );
 }

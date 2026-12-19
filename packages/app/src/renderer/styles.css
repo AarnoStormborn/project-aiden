@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --bg:#fbfbfa; --panel:#f3f2ef; --line:#e1dfd9; --text:#1d1c1a; --muted:#6f6c66; --accent:#c4501d; --accent-fg:#fff; --ok:#2f7d4f; --err:#b3261e; --warn:#9a6b00; --add:#e6f4ea; --del:#fce8e6; --code:#f0eee9; --font: ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light dark; --bg:#fbfbfa; --panel:#f3f2ef; --line:#e1dfd9; --text:#1d1c1a; --muted:#6f6c66; --accent:#c4501d; --accent-fg:#fff; --ok:#2f7d4f; --err:#b3261e; --warn:#9a6b00; --add:#e6f4ea; --del:#fce8e6; --code:#f0eee9; --font: "Instrument Sans Variable", ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) { :root { --bg:#161513; --panel:#1e1d1a; --line:#2f2d29; --text:#ecebe7; --muted:#9a968e; --accent:#e0794a; --accent-fg:#1b1008; --ok:#6fcf97; --err:#f2877d; --warn:#e5b94b; --add:#16301f; --del:#3a1b18; --code:#24221f; } }
 * { box-sizing: border-box; } html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); }
@@ -88,3 +88,29 @@ button.cx-opt { display: flex; align-items: center; gap: 10px; width: 100%; text
 .cx-note { padding: 12px 10px; color: var(--muted); font-size: 13px; }
 .cx-banner { margin: 6px; padding: 9px 10px; border-radius: 9px; background: var(--code); color: var(--warn); font-size: 13px; line-height: 1.4; } .cx-banner.red { color: var(--err); }
 .cx-confirm { padding: 14px; } .cx-confirm h4 { margin: 0 0 6px; color: var(--err); } .cx-confirm p { margin: 0 0 12px; font-size: 13.5px; } .cx-btns { display: flex; gap: 8px; justify-content: flex-end; } button.cx-danger { background: var(--err); border-color: var(--err); color: var(--bg); font-weight: 600; }
+
+/* narrow windows: keep mode, model and effort on one line; the model name gives way first */
+.cx-l { flex-wrap: nowrap; flex: 1 1 auto; } .cx-l .cx-chip { flex: 0 0 auto; padding: 5px 7px; } .cx-l .cx-chip:has(.cx-model) { flex: 0 1 auto; min-width: 0; }
+.cx-model { min-width: 0; } .cx-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.cx-model .cx-ic { display: inline-block; margin-left: 6px; vertical-align: -2px; }
+.cx-row .spacer { flex: 0 0 auto; }
+
+/* a narrow card (side panel open on a small window): the mode shows as its coloured dot only, so the model name keeps room */
+.cx-card { container-type: inline-size; } .cx-model { min-width: 72px; }
+@container (max-width: 470px) { .cx-mode .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+/* type: Instrument Sans for the interface and Instrument Serif for the one greeting, as in the composer prototype; both bundled, no network */
+:root { --serif: "Instrument Serif", ui-serif, Georgia, serif; }
+.cx-new h2 { font-family: var(--serif); font-weight: 400; font-size: 38px; letter-spacing: .005em; }
+
+/* sidebar: navigation rows with icons, then workspaces, then extras */
+.nv-ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; color: var(--muted); }
+.nv-ic.chev { width: 12px; height: 12px; margin-left: auto; transition: transform .12s; } .nv-ic.chev.shut { transform: rotate(-90deg); }
+.nv-top { padding: 6px 8px 2px; display: flex; flex-direction: column; gap: 1px; }
+button.nv-item, button.nv-toggle { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); }
+button.nv-item:hover, button.nv-toggle:hover { background: var(--code); border: 0; } button.nv-item.current { background: var(--code); } button.nv-item.current .nv-ic { color: var(--text); }
+.nv-search { margin: 2px 2px 4px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); outline: none; } .nv-search:focus { border-color: var(--muted); }
+.nv-head { display: flex; align-items: center; padding: 10px 8px 2px; } .nv-head .nv-toggle { color: var(--muted); font-size: 13px; padding: 5px 10px; } .nv-head .plus { padding: 4px 8px; }
+.projname { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--muted); align-items: center; padding: 8px 14px 2px 18px; } .projname .pn { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nv-extras { border-top: 1px solid var(--line); padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 1px; } .nv-extras .nv-toggle { color: var(--muted); font-size: 13px; padding: 5px 10px; }
+.sess { padding-left: 18px; border-radius: 8px; margin: 0 8px; width: calc(100% - 16px); }
