@@ -56,7 +56,10 @@ export const readTool: ToolDef<z.infer<typeof readArgs>> = {
       if (st.size > MAX_IMAGE) return fail(`Image is ${st.size} bytes; the limit is ${MAX_IMAGE}.`);
       const buf = readFileSync(p), dim = imageSize(buf);
       if (dim && Math.max(dim.w, dim.h) > MAX_IMAGE_SIDE) return fail(`Image is ${dim.w}x${dim.h} pixels; the limit is ${MAX_IMAGE_SIDE} on each side. Shrink a copy first (for example: sips -Z 2000 in.png --out /tmp/small.png, or convert in.png -resize 2000x2000 /tmp/small.png) and read that.`);
-      return { content: [{ type: "image", data: buf.toString("base64"), mimeType: img }], isError: false };
+      // The label matters: parallel reads return images with no names, and in the first real run the model
+      // re-read three images it already had to "confirm the mapping" (about 16k extra input tokens in one task).
+      const label = `Image ${p}${dim ? ` (${dim.w}x${dim.h}` : " ("}, ${Math.round(buf.length / 1024)} KB):`;
+      return { content: [{ type: "text", text: label }, { type: "image", data: buf.toString("base64"), mimeType: img }], isError: false };
     }
     const buf = readFileSync(p);
     if (buf.subarray(0, 8000).includes(0)) return fail(`${a.path} looks binary (${st.size} bytes); not read.`);

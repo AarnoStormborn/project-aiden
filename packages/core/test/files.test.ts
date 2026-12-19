@@ -29,13 +29,14 @@ describe("read", () => {
   test("an empty file is reported as empty, not as nothing", async () => { expect(out(await run(readTool, { path: "empty.txt" }, ctx))).toBe("(empty file)"); });
   test("an image comes back as image content", async () => {
     const r = await run(readTool, { path: "pic.png" }, ctx);
-    expect(r.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(r.content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(r.content[0]).toMatchObject({ type: "text", text: expect.stringMatching(/^Image .*pic\.png \(/) }); // named, so parallel reads cannot be confused
   });
   test("an image over 3000 px on a side is refused with a way forward, not sent (the provider would reject the whole request)", async () => {
     const png = (w: number, h: number) => { const b = Buffer.alloc(40); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
     writeFileSync(join(env.cwd, "big.png"), png(4000, 800)); writeFileSync(join(env.cwd, "ok.png"), png(2999, 3000));
     const big = await run(readTool, { path: "big.png" }, ctx); expect(big.isError).toBe(true); expect(out(big)).toMatch(/4000x800.*limit is 3000.*Shrink a copy/);
-    expect((await run(readTool, { path: "ok.png" }, ctx)).content[0]).toMatchObject({ type: "image" });
+    const okr = await run(readTool, { path: "ok.png" }, ctx); expect(okr.content[1]).toMatchObject({ type: "image" }); expect(okr.content[0]).toMatchObject({ text: expect.stringContaining("2999x3000") });
   });
   test("image sizes are read from PNG, GIF, JPEG and WebP headers", () => {
     const gif = Buffer.alloc(16); gif.write("GIF89a", 0, "latin1"); gif.writeUInt16LE(640, 6); gif.writeUInt16LE(480, 8);
