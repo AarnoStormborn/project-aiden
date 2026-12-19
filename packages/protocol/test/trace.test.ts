@@ -36,7 +36,7 @@ test("every record type listed in spec 02 section 4 has a schema", () => {
 
 test("the rpc surface lists exactly the method groups built so far (session, turn, trace at M0; more at M3)", () => {
   const groups = Object.keys(methods).map((m) => m.split(".")[0]).filter((v, i, a) => a.indexOf(v) === i);
-  expect(groups).toEqual(["session", "turn", "trace", "hello", "project", "approval", "files", "changes", "comments", "models", "extensions", "settings", "git", "pr"]);
+  expect(groups).toEqual(["session", "turn", "trace", "hello", "project", "approval", "files", "changes", "comments", "models", "providers", "auth", "extensions", "settings", "git", "pr"]);
 });
 
 test("an event notification carries a trace record unchanged", () => {

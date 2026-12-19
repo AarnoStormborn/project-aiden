@@ -151,6 +151,19 @@ export class Session {
     this.o.mode = mode; this.ctx.mode = mode; this.recordCommand("mode", { mode });
   }
 
+  get providerId(): string { return this.o.provider ?? "anthropic"; }
+  get modelId(): string { return this.o.model ?? "claude-haiku-5-5"; }
+  get thinkingLevel(): NonNullable<SessionOptions["thinking"]> { return this.o.thinking ?? "off"; }
+  /** Change provider and model between turns. Recorded, so a trace shows which model answered which turn (each llm.start also names its model). */
+  setModel(provider: string, model: string): void {
+    if (this.busy) throw new Error("cannot change the model while a turn is running");
+    this.o.provider = provider; this.o.model = model; this.recordCommand("model", { provider, model });
+  }
+  setThinking(level: NonNullable<SessionOptions["thinking"]>): void {
+    if (this.busy) throw new Error("cannot change the effort while a turn is running");
+    this.o.thinking = level; this.recordCommand("model", { thinking: level });
+  }
+
   /** Interrupt the running turn: abort the model call, kill running commands, drop queued input. */
   interrupt(): void { if (!this.busy) return; this.queueBuf = []; this.steerBuf = []; this.abort.abort(); }
   /** Inject input into the running turn, before its next model call. Idle: same as send(). */

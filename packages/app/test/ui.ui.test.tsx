@@ -55,17 +55,17 @@ describe("composer", () => {
   const st: any = { sessionId: "s1", cwd: "/p", model: "m", mode: "ask", busy: false, queue: [], pendingApprovals: 0, costUsd: 0, contextTokens: 0 };
   test("Enter sends and clears at once; Shift+Enter does not send; empty text sends nothing", async () => {
     const rpc = fakeRpc(); const store = new Store(rpc); render(<Composer store={store} sessionId="s1" state={st} />);
-    const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
-    fireEvent.keyDown(box, { key: "Enter" }); expect(rpc.calls).toEqual([]);
-    fireEvent.change(box, { target: { value: "hi" } }); fireEvent.keyDown(box, { key: "Enter", shiftKey: true }); expect(rpc.calls).toEqual([]);
-    await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); }); expect(box.value).toBe(""); expect(rpc.calls).toEqual([["turn.start", { sessionId: "s1", input: "hi" }]]);
+    const box = screen.getByLabelText("Message") as HTMLTextAreaElement; const turns = () => rpc.calls.filter(([m]: any) => /^(turn|session)\./.test(m)); // the catalog and branch lookups are not what is under test
+    fireEvent.keyDown(box, { key: "Enter" }); expect(turns()).toEqual([]);
+    fireEvent.change(box, { target: { value: "hi" } }); fireEvent.keyDown(box, { key: "Enter", shiftKey: true }); expect(turns()).toEqual([]);
+    await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); }); expect(box.value).toBe(""); expect(turns()).toEqual([["turn.start", { sessionId: "s1", input: "hi" }]]);
   });
   test("while busy the button queues, steer and stop appear, and /mode switches mode without starting a turn", async () => {
     const rpc = fakeRpc(); const store = new Store(rpc); render(<Composer store={store} sessionId="s1" state={{ ...st, busy: true, queue: ["next one"] }} />);
-    expect(screen.getByText("Queue")).toBeTruthy(); expect(screen.getByText("Steer")).toBeTruthy(); expect(screen.getByText("Stop")).toBeTruthy(); expect(screen.getByTestId("queued").textContent).toContain("next one");
+    expect(screen.getByLabelText("Queue")).toBeTruthy(); expect(screen.getByText("Steer")).toBeTruthy(); expect(screen.getByLabelText("Stop")).toBeTruthy(); expect(screen.getByTestId("queued").textContent).toContain("next one");
     cleanup(); render(<Composer store={store} sessionId="s1" state={st} />); const box = screen.getByLabelText("Message");
     fireEvent.change(box, { target: { value: "/mode full" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
-    expect(rpc.calls).toEqual([["session.setMode", { sessionId: "s1", mode: "full" }]]);
+    expect(rpc.calls.filter(([m]: any) => /^(turn|session)\./.test(m))).toEqual([["session.setMode", { sessionId: "s1", mode: "full" }]]);
     fireEvent.change(box, { target: { value: "/bogus" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); }); expect(store.state.errors[0]).toMatch(/Unknown command \/bogus/);
   });
 });
@@ -84,9 +84,9 @@ describe("chat pane", () => {
     expect(within(screen.getByTestId("turn-footer")).getByText(/\$0\.02/)).toBeTruthy(); expect(screen.getByTestId("cwd").textContent).toBe("/p");
     fireEvent.click(screen.getByText(/Worked · 1 tool call/)); expect(screen.getByTestId("tool-read")).toBeTruthy();
   });
-  test("with no session selected it explains what to do; with no key it says so", () => {
-    const store = new Store(fakeRpc()); store.set({ hasKey: false }); render(<ChatPane store={store} />);
-    expect(screen.getByText(/Pick a session/)).toBeTruthy(); expect(screen.getByText(/No API key/)).toBeTruthy();
+  test("with no session selected it shows the new-session screen: a greeting and the composer, and no turn is started", () => {
+    const store = new Store(fakeRpc()); render(<ChatPane store={store} />);
+    expect(screen.getByText("What should we work on?")).toBeTruthy(); expect(screen.getByTestId("composer")).toBeTruthy();
   });
 });
 

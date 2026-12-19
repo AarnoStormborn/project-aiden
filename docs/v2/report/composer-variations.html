@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aiden composer: four variations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e0f11; --pane:#141519; --card:#1c1e23; --card2:#23262c; --line:#2b2e35; --line2:#363a43;
+  --text:#ebe8e1; --mute:#8d9099; --faint:#5b5e67;
+  --ask:#86a9ff; --workspace:#7ccf9a; --full:#ff7b6b;
+  --ui:"Instrument Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --serif:"Instrument Serif",ui-serif,Georgia,serif;
+  --code:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--ui);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid #a9b8ff;outline-offset:2px;border-radius:8px}
+.ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---- page chrome ---- */
+.top{max-width:1040px;margin:0 auto;padding:28px 24px 8px}
+.top h1{font:400 30px/1.1 var(--serif);margin:0 0 6px;letter-spacing:.005em}
+.top p{margin:0;color:var(--mute);max-width:64ch}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 12px}
+.tab{padding:8px 14px;border:1px solid var(--line);border-radius:999px;color:var(--mute)}
+.tab[aria-pressed=true]{background:var(--text);color:#16171a;border-color:var(--text);font-weight:600}
+.opts{display:flex;gap:18px;flex-wrap:wrap;align-items:center;color:var(--mute);font-size:13px}
+.opts label{display:flex;gap:7px;align-items:center;cursor:pointer}
+.seg2{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg2 button{padding:5px 11px;color:var(--mute)} .seg2 button[aria-pressed=true]{background:var(--card2);color:var(--text)}
+.stagewrap{max-width:1040px;margin:14px auto 0;padding:0 24px}
+.note{max-width:1040px;margin:16px auto 56px;padding:0 24px;color:var(--mute);display:grid;grid-template-columns:1fr 1fr;gap:12px 32px}
+.note b{color:var(--text);font-weight:600}
+@media(max-width:720px){.note{grid-template-columns:1fr}}
+
+/* ---- the app pane ---- */
+.pane{background:var(--pane);border:1px solid var(--line);border-radius:14px;height:560px;display:flex;flex-direction:column;overflow:hidden}
+.body{flex:1;overflow:auto;padding:28px 28px 8px;display:flex;flex-direction:column}
+.mid{flex:1;display:flex;flex-direction:column;min-height:0}
+.view-new .mid{justify-content:center}
+.view-new .body{flex:0 0 auto;align-items:center;padding:0 28px 26px;overflow:visible}
+.greet{font:400 40px/1.05 var(--serif);text-align:center;margin:0;letter-spacing:.005em}
+.greet small{display:block;font:400 14px/1.4 var(--ui);color:var(--mute);margin-top:10px}
+.msgs{max-width:720px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.u{align-self:flex-end;background:var(--card2);padding:9px 13px;border-radius:14px 14px 4px 14px;max-width:80%}
+.a{color:#d9d6cf;max-width:64ch}
+.tool{display:flex;gap:10px;align-items:center;color:var(--mute);font-size:13px;border:1px solid var(--line);border-radius:10px;padding:7px 11px;width:fit-content}
+.tool code{font-family:var(--code);font-size:12px;color:var(--text)} .tool .ad{color:var(--workspace)} .tool .rm{color:var(--full)}
+.composer{padding:0 28px 18px;width:100%;max-width:788px;margin:0 auto}
+.view-new .composer{padding-bottom:0}
+
+/* ---- composer parts ---- */
+.card{--mc:var(--workspace);background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:inset 0 2px 0 -0px color-mix(in srgb,var(--mc) 70%,transparent),0 8px 28px -14px #000;transition:box-shadow .2s}
+.m-ask{--mc:var(--ask)} .m-workspace{--mc:var(--workspace)} .m-full{--mc:var(--full)}
+.card:focus-within{border-color:var(--line2)}
+textarea{display:block;width:100%;min-height:58px;max-height:200px;resize:none;background:none;border:0;color:var(--text);font:inherit;font-size:15px;padding:16px 18px 6px;outline:none}
+textarea::placeholder{color:var(--faint)}
+.row{display:flex;align-items:center;gap:6px;padding:6px 8px 8px 8px}
+.l{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0} .sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border-radius:9px;color:var(--text);white-space:nowrap;max-width:100%;transition:background .12s}
+.chip:hover{background:var(--card2)} .chip[aria-expanded=true]{background:var(--card2)}
+.chip .ic{color:var(--mute)} .chip .chev{width:12px;height:12px;color:var(--faint)}
+.chip.quiet{color:var(--mute)}
+.chip.plus{padding:6px 7px;color:var(--mute)}
+.chip.off{color:var(--faint);cursor:default} .chip.off:hover{background:none}
+.chip.locked{color:var(--mute);cursor:default} .chip.locked:hover{background:none} .chip.locked .ic:last-child{width:12px;height:12px;color:var(--faint)}
+.chip.mode .dot{width:8px;height:8px;border-radius:50%;background:var(--mc)}
+.chip.mode{--mc:var(--workspace)}
+.chip.mode.m-ask{--mc:var(--ask)} .chip.mode.m-full{--mc:var(--full);color:var(--full)}
+.chip.branch span.nm{font-family:var(--code);font-size:12.5px}
+.dirty{font-size:11.5px;color:var(--mute);border:1px solid var(--line2);border-radius:999px;padding:0 6px;line-height:17px}
+.send{width:34px;height:34px;border-radius:10px;background:var(--text);color:#16171a;display:grid;place-items:center;flex:none;transition:opacity .15s,transform .1s}
+.send:active{transform:scale(.96)} .send[disabled]{opacity:.25;cursor:not-allowed}
+.send.stop{background:var(--card2);color:var(--text);border:1px solid var(--line2)}
+.send .ic{width:16px;height:16px;stroke-width:1.8}
+.meter{display:inline-flex;align-items:center;gap:8px;color:var(--mute);font-size:12.5px;padding:0 4px}
+.meter .bar{width:44px;height:4px;border-radius:2px;background:var(--line2);overflow:hidden}
+.meter .bar i{display:block;height:100%;background:var(--mute)}
+.warn{display:flex;gap:8px;align-items:center;margin:10px 4px 0;color:#e8c07a;font-size:13px}
+.warn button{text-decoration:underline;text-underline-offset:3px}
+.sub{display:flex;align-items:center;gap:2px;flex-wrap:wrap;margin:8px 2px 0;color:var(--mute)}
+
+/* B: ribbon attached to the card */
+.ribbon{display:flex;align-items:center;gap:2px;padding:4px 8px 0;margin:0 14px;background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:12px 12px 0 0;width:fit-content;max-width:calc(100% - 28px);position:relative;top:1px}
+.ribbon.wide{width:calc(100% - 28px)}
+.ribbon .sep{color:var(--faint);padding:0 1px}
+.card.attached{border-radius:16px}
+.view-new .ribbon{}
+
+/* C: sentence */
+.card.slim textarea{min-height:64px}
+.sentence{margin:14px 6px 0;font:400 19px/1.75 var(--serif);color:var(--mute);max-width:60ch}
+.word{font:inherit;color:var(--text);border-bottom:1px dashed var(--faint);padding:0 1px;border-radius:2px}
+.word:hover,.word[aria-expanded=true]{background:var(--card2);border-bottom-color:var(--text)}
+.word.m-ask{color:var(--ask)} .word.m-workspace{color:var(--workspace)} .word.m-full{color:var(--full)}
+.word.code{font-family:var(--code);font-size:.78em;vertical-align:.08em}
+.fixed{color:var(--text)} .fixed .ic{width:12px;height:12px;vertical-align:-1px;color:var(--faint);margin-left:3px}
+
+/* D: segmented mode + status bar */
+.seg{display:inline-flex;background:var(--pane);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+.seg button{padding:5px 10px;border-radius:8px;color:var(--mute);display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed=true]{background:var(--card2);color:var(--text)}
+.seg button[aria-pressed=true] i{background:var(--c)}
+.seg button i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.seg .s-ask{--c:var(--ask)} .seg .s-workspace{--c:var(--workspace)} .seg .s-full{--c:var(--full)}
+.seg .s-full[aria-pressed=true]{color:var(--full)}
+.status{display:flex;align-items:center;gap:2px;padding:4px 10px;border-top:1px solid var(--line);background:#101114;font-size:13px;color:var(--mute)}
+.status .chip{padding:4px 8px;color:var(--mute)} .status .chip:hover{color:var(--text)}
+.status .chip.locked{color:var(--mute)}
+
+/* popovers */
+.pop{position:fixed;z-index:20;width:340px;max-width:calc(100vw - 16px);background:#1a1c21;border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 50px -12px #000c;overflow:hidden;animation:pop .12s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}*{transition:none!important}}
+.pop.narrow{width:300px}
+.pop-h{padding:8px;border-bottom:1px solid var(--line)}
+.pop-h input,.pop input.txt{width:100%;background:var(--pane);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--text);font:inherit;outline:none}
+.pop-h input:focus,.pop input.txt:focus{border-color:var(--line2)}
+.list{max-height:330px;overflow:auto;padding:6px}
+.grp{display:flex;justify-content:space-between;align-items:center;padding:9px 8px 4px;color:var(--mute);font-size:12.5px;font-weight:600}
+.keystate{font-weight:400;color:var(--faint)} .keystate.saved,.keystate.env{color:var(--workspace)}
+.opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px;border-radius:9px}
+.opt:hover:not([disabled]){background:var(--card2)}
+.opt[disabled]{color:var(--faint);cursor:not-allowed}
+.opt .t{flex:1;min-width:0} .opt .t b{display:block;font-weight:500} .opt .t small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35;margin-top:1px}
+.opt .meta{color:var(--faint);font-size:12px;white-space:nowrap}
+.opt .ck{width:15px;height:15px;color:var(--text);flex:none} .opt .ck.empty{visibility:hidden}
+.opt .dot{width:9px;height:9px;border-radius:50%;flex:none;align-self:flex-start;margin-top:5px}
+.pop-f{border-top:1px solid var(--line);padding:6px}
+.pop-f button,.pop-f p{display:block;width:100%;text-align:left;padding:8px;border-radius:8px;color:var(--mute);font-size:13px;margin:0}
+.pop-f button:hover{background:var(--card2);color:var(--text)}
+.banner{margin:6px;padding:9px 10px;border-radius:9px;background:#23211a;color:#e8c07a;font-size:13px;line-height:1.4}
+.banner.red{background:#2a1c1b;color:#ffa79c}
+.confirm{padding:14px}
+.confirm h4{margin:0 0 6px;font-weight:600;color:var(--full)} .confirm p{margin:0 0 12px;color:#cfcbc3;font-size:13.5px}
+.btns{display:flex;gap:8px;justify-content:flex-end}
+.btn{padding:7px 12px;border-radius:9px;border:1px solid var(--line2)} .btn:hover{background:var(--card2)}
+.btn.danger{background:var(--full);border-color:var(--full);color:#2a0d0a;font-weight:600} .btn.danger:hover{background:#ff9082}
+.mono{font-family:var(--code);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Composer: four ways to lay it out</h1>
+  <p>Same five controls in each (model, effort, mode, git branch, host), plus the folder. Everything opens and changes; nothing is connected to the core yet. The model list is sample data. Use the switches here to see the states: while the agent works the branch is locked, and once a session has started the folder and host are locked.</p>
+  <div class="tabs" id="tabs" role="group" aria-label="Variation"></div>
+  <div class="opts">
+    <span class="seg2" role="group" aria-label="Screen"><button data-view="new" aria-pressed="true">New session</button><button data-view="session">Inside a session</button></span>
+    <label><input type="checkbox" id="running"> Agent is working</label>
+    <label><input type="checkbox" id="nokey"> No API key</label>
+  </div>
+</div>
+<div class="stagewrap"><div id="stage"></div></div>
+<div class="note" id="note"></div>
+
+<script>
+const P = {
+  plus:'<path d="M8 3v10M3 8h10"/>', chev:'<path d="M4 6l4 4 4-4"/>', check:'<path d="M3.5 8.5l3 3 6-7"/>',
+  branch:'<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 2.5-7 4"/>',
+  folder:'<path d="M2 4.5a1 1 0 011-1h3l1.5 1.5H13a1 1 0 011 1V12a1 1 0 01-1 1H3a1 1 0 01-1-1z"/>',
+  laptop:'<rect x="3" y="3.5" width="10" height="7" rx="1"/><path d="M1.5 12.5h13"/>',
+  up:'<path d="M8 13V3M4 7l4-4 4 4"/>', stop:'<rect x="4.5" y="4.5" width="7" height="7" rx="1.4" fill="currentColor" stroke="none"/>',
+  lock:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>'
+};
+const icon = (n, c='') => `<svg class="ic ${c}" viewBox="0 0 16 16" aria-hidden="true">${P[n]}</svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const PROVIDERS = [
+  { id:'anthropic', name:'Anthropic', key:'saved', models:[
+    { id:'haiku', name:'Claude Haiku 5.5', ctx:'1M', cost:'$0.10 / $0.50', levels:['off','low','medium','high'] },
+    { id:'sonnet', name:'Claude Sonnet 5.5', ctx:'200k', cost:'$3 / $15', levels:['off','low','medium','high','xhigh'] },
+    { id:'opus', name:'Claude Opus 5.5', ctx:'200k', cost:'$5 / $25', levels:['off','low','medium','high','xhigh','max'] } ] },
+  { id:'openai', name:'OpenAI', key:'env', models:[
+    { id:'gpt41', name:'GPT-4.1', ctx:'1M', cost:'$2 / $8', levels:null },
+    { id:'gpt41m', name:'GPT-4.1 mini', ctx:'1M', cost:'$0.40 / $1.60', levels:null } ] },
+  { id:'google', name:'Google', key:'none', models:[ { id:'flash', name:'Gemini 2.5 Flash', ctx:'1M', cost:'$0.30 / $2.50', levels:['off','low','medium','high'] } ] },
+  { id:'openrouter', name:'OpenRouter', key:'none', models:[ { id:'or1', name:'412 models', ctx:'', cost:'', levels:null } ] }
+];
+const KEYWORD = { saved:'key saved', env:'key from environment', none:'no key' };
+const LEVEL = { off:['Off','Answers directly, no thinking'], low:['Low','Quick thinking'], medium:['Medium','Balanced'], high:['High','Thorough'], xhigh:['Extra high','Very thorough, slower'], max:['Max','Slowest and most thorough'] };
+const MODE = {
+  ask:{ label:'Ask', desc:'Asks before it edits a file or runs a command.' },
+  workspace:{ label:'Workspace', desc:'Edits files in this folder and runs commands in a sandbox. Asks for anything else.' },
+  full:{ label:'Full access', desc:'Runs anything without asking, outside the sandbox.' }
+};
+const BRANCHES = ['main','feature/composer','fix/auth-race','release/0.3'];
+const FOLDERS = ['aiden','circuitree','notes'];
+const VARIANTS = [
+  { id:'A', name:'Dock', pros:'Closest to both references and the safest bet. Everything you change per message sits inside the card; where the work happens sits quietly below it.', cons:'Five places for the eye; the branch and host are easy to ignore, which is fine until you need them.' },
+  { id:'B', name:'Ribbon', pros:'Host, folder and branch read as one path attached to the card, so "where am I working" is a single glance. The card itself keeps only mode, model and effort.', cons:'The path sits above the card, so it competes with the conversation in a session.' },
+  { id:'C', name:'Sentence', pros:'The whole setup reads as one sentence you can edit word by word. Calm, readable, no row of buttons. Mode is coloured so it still stands out.', cons:'Less scannable than buttons, and the sentence gets long on a narrow window. It is the most unusual option.' },
+  { id:'D', name:'Status bar', pros:'Mode is always visible as a three-way switch, one click to change, which suits a tool where permissions matter. Place details move to an editor-style bar and stay out of the way.', cons:'Takes a full-width strip from the window, and the switch uses card space that a long model name also wants.' }
+];
+
+const S = { variant:'A', view:'new', running:false, hasKey:true, model:'haiku', effort:'medium', mode:'workspace', branch:'main', dirty:3, host:'local', folder:'aiden', draft:'', pop:null, confirmFull:false, q:'', newBranch:false };
+const findModel = id => { for (const p of PROVIDERS) for (const m of p.models) if (m.id === id) return { p, m }; };
+const cur = () => findModel(S.model);
+const locked = () => S.view === 'session';
+
+/* ---------- control builders ---------- */
+const chev = icon('chev','chev');
+const chip = (kind, inner, cls='') => `<button class="chip ${cls}" data-pop="${kind}" aria-haspopup="dialog" aria-expanded="${S.pop===kind}">${inner}</button>`;
+const lockedChip = inner => `<span class="chip locked" title="Fixed once the session starts">${inner}${icon('lock')}</span>`;
+const modelBtn = () => chip('model', `<span>${esc(cur().m.name)}</span>${chev}`);
+const effortBtn = () => cur().m.levels ? chip('effort', `${esc(LEVEL[S.effort][0])}${chev}`, 'quiet') : `<span class="chip quiet off" title="This model has no effort setting">No effort setting</span>`;
+const modeBtn = () => chip('mode', `<i class="dot"></i>${esc(MODE[S.mode].label)}${chev}`, `mode m-${S.mode}`);
+const branchBtn = () => chip('branch', `${icon('branch')}<span class="nm">${esc(S.branch)}</span>${S.dirty?`<span class="dirty" title="${S.dirty} changed files">${S.dirty}</span>`:''}${chev}`, 'branch');
+const hostBtn = () => locked() ? lockedChip(`${icon('laptop')}Local`) : chip('host', `${icon('laptop')}Local${chev}`);
+const folderBtn = () => locked() ? lockedChip(`${icon('folder')}${esc(S.folder)}`) : chip('folder', `${icon('folder')}${esc(S.folder)}${chev}`);
+const plusBtn = () => `<button class="chip plus" aria-label="Attach files or add context" data-pop="plus">${icon('plus')}</button>`;
+const meter = () => locked() ? `<span class="meter" title="Context window in use, and what this session has cost"><span class="bar"><i style="width:12%"></i></span>12% · $0.03</span>` : '';
+const sendBtn = () => S.running
+  ? `<button class="send stop" aria-label="Stop" data-act="stop">${icon('stop')}</button>`
+  : `<button class="send" aria-label="Send" data-act="send" ${(!S.draft.trim()||!S.hasKey)?'disabled':''}>${icon('up')}</button>`;
+const keyWarn = () => S.hasKey ? '' : `<div class="warn" role="status">${esc(cur().p.name)} has no API key, so nothing can be sent. <button data-act="addkey">Add a key</button></div>`;
+const textarea = () => `<textarea id="draft" rows="2" aria-label="Message" placeholder="${S.running?'Steer the agent, or queue a message…':'Ask anything, or describe a task…'}">${esc(S.draft)}</textarea>`;
+const cardOpen = (extra='') => `<div class="card m-${S.mode} ${extra}">`;
+
+/* ---------- the four variations ---------- */
+const V = {
+  A(){ return `
+    ${cardOpen()}${textarea()}<div class="row"><div class="l">${plusBtn()}${modeBtn()}${modelBtn()}${effortBtn()}</div><span class="sp"></span>${sendBtn()}</div></div>
+    ${keyWarn()}
+    <div class="sub">${folderBtn()}${branchBtn()}${hostBtn()}<span class="sp" style="flex:1"></span>${meter()}</div>`; },
+  B(){ return `
+    <div class="ribbon">${hostBtn()}<span class="sep">/</span>${folderBtn()}<span class="sep">/</span>${branchBtn()}${locked()?`<span style="width:12px"></span>${meter()}`:''}</div>
+    ${cardOpen('attached')}${textarea()}<div class="row"><div class="l">${plusBtn()}${modeBtn()}</div><span class="sp"></span><div class="l">${modelBtn()}${effortBtn()}</div>${sendBtn()}</div></div>
+    ${keyWarn()}`; },
+  C(){
+    const w = (kind, text, cls='') => `<button class="word ${cls}" data-pop="${kind}" aria-haspopup="dialog" aria-expanded="${S.pop===kind}">${text}</button>`;
+    const fx = text => `<span class="fixed">${text}${icon('lock')}</span>`;
+    const phrase = { ask:'asks before every change', workspace:'edits freely inside a sandbox', full:'runs with full access' }[S.mode];
+    return `
+    ${cardOpen('slim')}${textarea()}<div class="row"><div class="l">${plusBtn()}</div><span class="sp"></span>${meter()}${sendBtn()}</div></div>
+    ${keyWarn()}
+    <p class="sentence">Using ${w('model', esc(cur().m.name))}${cur().m.levels?` at ${w('effort', esc(LEVEL[S.effort][0].toLowerCase()))} effort`:''}. It ${w('mode', phrase, 'm-'+S.mode)}
+      in ${locked()?fx(esc(S.folder)):w('folder', esc(S.folder))} on branch ${w('branch', esc(S.branch), 'code')}${S.dirty?` (${S.dirty} changed)`:''}, running ${locked()?fx('on this computer'):w('host','on this computer')}.</p>`; },
+  D(){
+    const seg = ['ask','workspace','full'].map(k => `<button class="s-${k}" data-act="mode:${k}" aria-pressed="${S.mode===k}"><i></i>${MODE[k].label}</button>`).join('');
+    return `
+    ${cardOpen()}${textarea()}<div class="row"><div class="l">${plusBtn()}<span class="seg" role="group" aria-label="Permission mode">${seg}</span></div><span class="sp"></span><div class="l">${modelBtn()}${effortBtn()}</div>${sendBtn()}</div></div>
+    ${keyWarn()}`; },
+};
+const statusBar = () => `<div class="status">${hostBtn()}${folderBtn()}${branchBtn()}<span style="flex:1"></span>${meter()}</div>`;
+
+/* ---------- stage ---------- */
+function render(){
+  const v = S.variant;
+  const body = S.view === 'new'
+    ? `<h2 class="greet">What should we work on?<small>Pick a folder, then describe the task.</small></h2>`
+    : `<div class="msgs"><div class="u">Fix the off-by-one in calc.py and add a test.</div>
+        <div class="a">add() subtracts instead of adding. I'll fix that and cover it with a test.</div>
+        <div class="tool">${icon('folder')}<code>calc.py</code><span class="ad">+1</span><span class="rm">−1</span></div>
+        <div class="a">Fixed. <code class="mono">add(2, 3)</code> now returns 5, and <code class="mono">test_calc.py</code> passes.</div></div>`;
+  const stage = $('#stage');
+  stage.innerHTML = `<div class="pane view-${S.view}"><div class="mid"><div class="body">${body}</div><div class="composer-wrap"><div class="composer">${V[v]()}</div></div></div>${v==='D'?statusBar():''}</div>`;
+  const ta = $('#draft'); if (ta) { ta.addEventListener('input', e => { S.draft = e.target.value; const b = $('.send:not(.stop)'); if (b) b.disabled = !S.draft.trim() || !S.hasKey; ta.style.height='auto'; ta.style.height=Math.min(200,ta.scrollHeight)+'px'; }); }
+  renderPop();
+}
+const $ = (s, r=document) => r.querySelector(s);
+
+/* ---------- popovers ---------- */
+function modelList(){
+  const q = S.q.trim().toLowerCase();
+  return PROVIDERS.map(p => {
+    const ms = p.models.filter(m => !q || (m.name+' '+p.name).toLowerCase().includes(q)); if (!ms.length) return '';
+    const off = p.key === 'none';
+    return `<div class="grp"><span>${p.name}</span><span class="keystate ${p.key}">${KEYWORD[p.key]}</span></div>` +
+      (off ? `<button class="opt" data-act="addkey"><span class="t"><b>Add a key to use ${p.name}</b><small>${ms.length === 1 ? ms[0].name : ms.length + ' models'} available once a key is saved</small></span></button>` :
+      ms.map(m => `<button class="opt" data-act="model:${m.id}">${icon('check', 'ck'+(S.model===m.id?'':' empty'))}<span class="t"><b>${esc(m.name)}</b></span><span class="meta">${m.ctx?m.ctx+' · ':''}${m.cost}</span></button>`).join(''));
+  }).join('') || `<p style="padding:14px;color:var(--mute);margin:0">No model matches “${esc(S.q)}”.</p>`;
+}
+function popHtml(k){
+  if (k === 'model') return { cls:'', html:`<div class="pop-h"><input id="q" placeholder="Search models" value="${esc(S.q)}" aria-label="Search models" autocomplete="off"></div><div class="list" id="plist">${modelList()}</div><div class="pop-f"><button data-act="providers">Manage providers and keys</button></div>` };
+  if (k === 'effort') return { cls:'narrow', html:`<div class="list">${cur().m.levels.map(l => `<button class="opt" data-act="effort:${l}">${icon('check','ck'+(S.effort===l?'':' empty'))}<span class="t"><b>${LEVEL[l][0]}</b><small>${LEVEL[l][1]}</small></span></button>`).join('')}</div><div class="pop-f"><p>Higher effort costs more and takes longer. Applies from the next message.</p></div>` };
+  if (k === 'mode') {
+    if (S.confirmFull) return { cls:'', html:`<div class="confirm"><h4>Turn on full access?</h4><p>The agent will run commands and change files anywhere your account can, without asking and outside the sandbox. Use it only in a folder you trust.</p><div class="btns"><button class="btn" data-act="cancelfull">Cancel</button><button class="btn danger" data-act="mode!:full">Use full access</button></div></div>` };
+    return { cls:'', html:`<div class="list">${['ask','workspace','full'].map(m => `<button class="opt" data-act="mode:${m}"><i class="dot" style="background:var(--${m})"></i><span class="t"><b>${MODE[m].label}</b><small>${MODE[m].desc}</small></span>${icon('check','ck'+(S.mode===m?'':' empty'))}</button>`).join('')}</div><div class="pop-f"><p>This project allows up to Workspace. A project can only make things stricter.</p></div>` };
+  }
+  if (k === 'branch') {
+    if (S.running) return { cls:'narrow', html:`<div class="banner">The agent is working. Switching branches now would change files under it. Stop it or wait for the turn to end.</div><div class="list"><button class="opt" disabled><span class="t"><b class="mono">${esc(S.branch)}</b><small>Current branch</small></span></button></div>` };
+    return { cls:'narrow', html:`${S.dirty?`<div class="banner">${S.dirty} changed files. They come with you when you switch, unless the new branch changes the same lines.</div>`:''}<div class="list">${BRANCHES.map(b => `<button class="opt" data-act="branch:${b}">${icon('check','ck'+(S.branch===b?'':' empty'))}<span class="t"><b class="mono">${b}</b></span></button>`).join('')}</div>${S.newBranch?`<div class="pop-h" style="border-top:1px solid var(--line);border-bottom:0"><input class="txt" id="nb" placeholder="New branch name" aria-label="New branch name" autocomplete="off"></div><div class="pop-f"><button data-act="createbranch">Create from ${esc(S.branch)}</button></div>`:`<div class="pop-f"><button data-act="newbranch">New branch from ${esc(S.branch)}…</button></div>`}` };
+  }
+  if (k === 'host') return { cls:'narrow', html:`<div class="list"><button class="opt" data-act="host:local">${icon('check','ck')}<span class="t"><b>Local</b><small>This computer</small></span></button><button class="opt" disabled><span class="ck empty ic"></span><span class="t"><b>SSH host…</b><small>Not built yet</small></span></button><button class="opt" disabled><span class="ck empty ic"></span><span class="t"><b>Container</b><small>Not built yet</small></span></button></div><div class="pop-f"><p>Keys and sessions live with the host that runs them.</p></div>` };
+  if (k === 'folder') return { cls:'narrow', html:`<div class="list">${FOLDERS.map(f => `<button class="opt" data-act="folder:${f}">${icon('check','ck'+(S.folder===f?'':' empty'))}<span class="t"><b>${f}</b><small class="mono">~/code/${f}</small></span></button>`).join('')}</div><div class="pop-f"><button data-act="openfolder">Open another folder…</button></div>` };
+  if (k === 'plus') return { cls:'narrow', html:`<div class="list"><button class="opt" data-act="noop"><span class="t"><b>Attach a file</b></span></button><button class="opt" data-act="noop"><span class="t"><b>Add context with @</b><small>A file, a folder or a past session</small></span></button><button class="opt" data-act="noop"><span class="t"><b>Run a command with /</b><small>Compact, mark, export</small></span></button></div>` };
+}
+function renderPop(){
+  document.querySelectorAll('.pop').forEach(e => e.remove());
+  if (!S.pop) return;
+  const anchor = document.querySelector(`#stage [data-pop="${S.pop}"]`) || (S.pop === 'mode' ? document.querySelector('#stage [data-act="mode:full"]') : null); if (!anchor) { S.pop = null; return; }
+  const d = popHtml(S.pop); if (!d) return;
+  const el = document.createElement('div'); el.className = 'pop ' + d.cls; el.setAttribute('role','dialog'); el.innerHTML = d.html; document.body.append(el);
+  const r = anchor.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
+  let top = r.bottom + 6; if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  el.style.top = top + 'px'; el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  const q = $('#q', el); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); q.addEventListener('input', e => { S.q = e.target.value; $('#plist', el).innerHTML = modelList(); }); }
+  const nb = $('#nb', el); if (nb) nb.focus();
+}
+function closePop(){ S.pop = null; S.confirmFull = false; S.newBranch = false; S.q = ''; renderPop(); render(); }
+
+document.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]'), tg = e.target.closest('[data-pop]');
+  if (act && !act.disabled) {
+    const [a, v] = act.dataset.act.split(/:(.*)/s);
+    if (a === 'model') { S.model = v; const L = cur().m.levels; if (L && !L.includes(S.effort)) S.effort = L.includes('medium') ? 'medium' : L[0]; S.hasKey = !$('#nokey').checked; closePop(); return; }
+    if (a === 'effort') { S.effort = v; closePop(); return; }
+    if (a === 'mode') { if (v === 'full' && S.mode !== 'full') { S.confirmFull = true; S.pop = S.pop || 'mode'; if (!document.querySelector('#stage [data-pop="mode"]')) { S.pop = 'mode'; } render(); return; } S.mode = v; closePop(); return; }
+    if (a === 'mode!') { S.mode = v; closePop(); return; }
+    if (a === 'cancelfull') { S.confirmFull = false; renderPop(); return; }
+    if (a === 'branch') { S.branch = v; S.dirty = S.dirty; closePop(); return; }
+    if (a === 'newbranch') { S.newBranch = true; renderPop(); return; }
+    if (a === 'createbranch') { const n = ($('#nb')||{}).value?.trim(); if (n) { S.branch = n; S.dirty = 0; } closePop(); return; }
+    if (a === 'folder') { S.folder = v; closePop(); return; }
+    if (a === 'send') { S.draft = ''; S.view = 'session'; syncView(); closePop(); return; }
+    if (a === 'stop') { $('#running').checked = false; S.running = false; closePop(); return; }
+    if (a === 'addkey' || a === 'providers') { alert('Opens Settings → Provider, key and model.'); return; }
+    closePop(); return;
+  }
+  if (tg) { const k = tg.dataset.pop; if (S.pop === k) { closePop(); } else { S.pop = k; S.confirmFull = false; S.newBranch = false; S.q = ''; render(); } return; }
+  if (!e.target.closest('.pop') && S.pop) closePop();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.pop) { const k = S.pop; closePop(); const b = document.querySelector(`#stage [data-pop="${k}"]`); b && b.focus(); } });
+addEventListener('resize', () => renderPop());
+
+/* ---------- page controls ---------- */
+function syncView(){ document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === S.view)); }
+function note(){ const v = VARIANTS.find(x => x.id === S.variant); $('#note').innerHTML = `<div><b>Good at.</b> ${v.pros}</div><div><b>Costs.</b> ${v.cons}</div>`; }
+function tabs(){ $('#tabs').innerHTML = VARIANTS.map(v => `<button class="tab" data-v="${v.id}" aria-pressed="${S.variant===v.id}">${v.id} · ${v.name}</button>`).join(''); }
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; S.variant = b.dataset.v; S.pop = null; tabs(); note(); render(); });
+document.querySelector('.opts').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; S.pop = null; syncView(); render(); } });
+$('#running').addEventListener('change', e => { S.running = e.target.checked; S.pop = null; render(); });
+$('#nokey').addEventListener('change', e => { S.hasKey = !e.target.checked; S.pop = null; render(); });
+tabs(); note(); render();
+</script>
+</body>
+</html>

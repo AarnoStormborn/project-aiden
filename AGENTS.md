@@ -60,7 +60,7 @@ spawn it. The renderer is built with `pnpm --filter @aiden/app build` into `pack
 
 ## Hard rules
 
-1. **Never commit credentials.** Keys are read from the environment or the OS keychain; do not
+1. **Never commit credentials.** Keys are read from the environment or the owner-only key file in the data folder; do not
    print one. Do not open `~/.aiden/auth.json` or `providers.toml` while working.
 2. **Errors are values at the tool and provider boundary.** A failure the model can read and
    correct is returned as a result; only fatal conditions throw.

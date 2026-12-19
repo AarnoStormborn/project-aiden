@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { applyRecord, emptyChat, fromRecords, withPending, type Chat, type Rec } from "../shared/model.ts";
 import { RpcClient } from "./rpc.ts";
 
-export interface LiveState { sessionId: string; cwd: string; model: string; mode: "ask" | "workspace" | "full"; busy: boolean; queue: string[]; pendingApprovals: number; costUsd: number; contextTokens: number }
+export interface LiveState { sessionId: string; cwd: string; provider?: string; thinking?: string; model: string; mode: "ask" | "workspace" | "full"; busy: boolean; queue: string[]; pendingApprovals: number; costUsd: number; contextTokens: number }
 export interface SessionRow { id: string; projectId: string; cwd: string; title: string; model?: string; source?: string; started: string; updated: string; turns: number; costUsd: number; errors: number; status: string; live: LiveState | null }
 export interface ApprovalReq { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; args?: any }
 export interface Project { id: string; cwd: string; sessions: number }
@@ -12,12 +12,12 @@ export interface LiveText { text: string; thinking: string }
 export type View = "chat" | "traces" | "settings";
 
 export interface AppState {
-  connected: boolean; hasKey: boolean; defaults: { model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
-  projects: Project[]; sessions: SessionRow[]; currentId?: string; view: View;
+  connected: boolean; hasKey: boolean; defaults: { provider: string; model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
+  projects: Project[]; sessions: SessionRow[]; currentId?: string | undefined; /** Folder chosen on the new-session screen. */ draftCwd?: string | undefined; view: View;
   chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
   errors: string[]; panel: "changes" | "files" | "pr"; changesVersion: number;
 }
-const initial: AppState = { connected: false, hasKey: true, defaults: { model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
+const initial: AppState = { connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
 
 export class Store {
   state: AppState = initial; private subs = new Set<() => void>(); rpc: RpcClient;
@@ -37,13 +37,15 @@ export class Store {
   async sync() {
     try {
       const hello = await this.rpc.call("hello");
-      const [pl, sl, ap, ml] = await Promise.all([this.rpc.call("project.list"), this.rpc.call("session.list", {}), this.rpc.call("approval.pending", {}), this.rpc.call("models.list").catch(() => ({ models: [] }))]);
+      const [pl, sl, ap, ml] = await Promise.all([this.rpc.call("project.list"), this.rpc.call("session.list", {}), this.rpc.call("approval.pending", {}), this.rpc.call("models.list", { provider: hello.defaults.provider }).catch(() => ({ models: [] }))]);
       const states: Record<string, LiveState> = {}; for (const s of sl.sessions as SessionRow[]) if (s.live) states[s.id] = s.live;
       this.set({ hasKey: hello.hasKey, defaults: hello.defaults, projects: pl.projects, sessions: sl.sessions, approvals: ap.requests, states, models: ml.models });
       for (const id of Object.keys(this.state.chats)) await this.load(id, true);
     } catch (e) { this.error((e as Error).message); }
   }
   /** A background refresh; a failure here (connection dropped) is picked up by the next sync, so it is not an error to show. */
+  /** Show the new-session screen (optionally with a folder already chosen). */
+  newSession(cwd?: string) { this.set({ view: "chat", currentId: undefined, draftCwd: cwd }); }
   refreshQuietly() { this.refreshSessions().catch(() => {}); }
   async refreshSessions() { const sl = await this.rpc.call("session.list", {}); const pl = await this.rpc.call("project.list"); this.set({ sessions: sl.sessions, projects: pl.projects }); }
 

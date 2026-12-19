@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { base } from "./format.ts";
+import { ProviderSection } from "./Providers.tsx";
 import { type Store, useStore } from "./store.ts";
 
 interface Ext { skills: { name: string; description: string; source: "global" | "project"; hash: string; disabled: boolean; trusted: boolean }[]; diagnostics: { dir: string; problem: string }[]; mcp: McpRow[]; notes: string[] }
 interface McpRow { name: string; source: "global" | "project"; command: string; args: string[]; disabled: boolean; disabledTools: string[]; trusted: boolean; state: string; error?: string; tools: { name: string; description: string; readOnly: boolean; enabled: boolean }[] }
 
 export function Settings({ store }: { store: Store }) {
-  const currentId = useStore(store, (s) => s.currentId); const hasKey = useStore(store, (s) => s.hasKey); const models = useStore(store, (s) => s.models);
+  const currentId = useStore(store, (s) => s.currentId);
   const defaults = useStore(store, (s) => s.defaults); const projects = useStore(store, (s) => s.projects); const connected = useStore(store, (s) => s.connected);
   const cwdOfCurrent = currentId ? store.state.states[currentId]?.cwd ?? store.chatOf(currentId).cwd : undefined;
   const [cwd, setCwd] = useState<string | undefined>(cwdOfCurrent || projects[0]?.cwd);
-  const [data, setData] = useState<any>(); const [ext, setExt] = useState<Ext>(); const [key, setKey] = useState(""); const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<any>(); const [ext, setExt] = useState<Ext>(); const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try { setData(await store.rpc.call("settings.get", cwd ? { cwd } : {})); setExt(cwd ? await store.rpc.call("extensions.list", { cwd }) : undefined); } catch (e) { store.error((e as Error).message); }
   }, [store, cwd]);
   useEffect(() => { if (connected) void load(); }, [load, connected]);
   const update = async (scope: "global" | "project", patch: Record<string, unknown>) => { setBusy(true); try { setData(await store.rpc.call("settings.update", { scope, ...(cwd ? { cwd } : {}), patch })); if (cwd) setExt(await store.rpc.call("extensions.list", { cwd })); } catch (e) { store.error((e as Error).message); } finally { setBusy(false); } };
-  const electron = (window as any).aiden; const eff = data?.effective;
+  const eff = data?.effective;
   const servers = (data?.global?.mcp?.servers ?? {}) as Record<string, any>;
   const setServer = (name: string, patch: Record<string, unknown>) => update("global", { mcp: { servers: { ...servers, [name]: { ...servers[name], ...patch } } } });
   const toggleSkill = (name: string, off: boolean) => { const cur: string[] = data?.global?.skills?.disabled ?? []; return update("global", { skills: { disabled: off ? [...new Set([...cur, name])] : cur.filter((x) => x !== name) } }); };
@@ -25,15 +26,8 @@ export function Settings({ store }: { store: Store }) {
   return (
     <div className="page settings" data-testid="settings">
       <h2>Settings</h2>
-      <section><h3>Provider and key</h3>
-        <p>{hasKey ? "An Anthropic API key is available to the core." : "No API key is available, so the model cannot be called."}</p>
-        {electron?.saveKey ? (
-          <div className="row"><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" aria-label="API key" />
-            <button className="primary" disabled={!key || busy} onClick={async () => { setBusy(true); try { await electron.saveKey(key); setKey(""); } catch (e) { store.error((e as Error).message); } finally { setBusy(false); } }}>Save to the system keychain</button></div>
-        ) : <p className="meta">Keys are read from the <code>ANTHROPIC_API_KEY</code> environment variable when you start Aiden. The desktop app stores one in the operating system's keychain instead. A project can never set a key or an endpoint.</p>}
-      </section>
+      <ProviderSection store={store} />
       <section><h3>Defaults</h3>
-        <label>Model <select aria-label="Default model" value={data?.global?.model ?? defaults.model} onChange={(e) => void update("global", { model: e.target.value })}>{[...new Set([data?.global?.model ?? defaults.model, ...models.map((m) => m.id)])].map((m) => <option key={m}>{m}</option>)}</select></label>{" "}
         <label>Permission mode <select aria-label="Default mode" value={data?.global?.mode ?? defaults.mode} onChange={(e) => void update("global", { mode: e.target.value })}><option value="ask">Ask before changes</option><option value="workspace">Workspace (sandboxed)</option><option value="full">Full access</option></select></label>
       </section>
       <section><h3>Project</h3>

@@ -6,7 +6,9 @@ import { envelope } from "./trace.ts";
 export const PROTOCOL_VERSION = 1;
 
 export const methods = {
-  "session.create": { params: z.object({ cwd: z.string(), mode: z.enum(["ask", "workspace", "full"]).optional() }), result: z.object({ sessionId: z.string() }) },
+  "session.create": { params: z.object({ cwd: z.string(), mode: z.enum(["ask", "workspace", "full"]).optional(), provider: z.string().optional(), model: z.string().optional(), thinking: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional() }), result: z.object({ sessionId: z.string() }) },
+  "session.setModel": { params: z.object({ sessionId: z.string(), provider: z.string(), model: z.string() }), result: z.null() },
+  "session.setThinking": { params: z.object({ sessionId: z.string(), thinking: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]) }), result: z.null() },
   "session.list": { params: z.object({ project: z.string().optional() }), result: z.object({ sessions: z.array(z.object({ id: z.string(), title: z.string().optional(), updated: z.string() })) }) },
   "session.get": { params: z.object({ sessionId: z.string() }), result: z.unknown() },
   "session.resume": { params: z.object({ sessionId: z.string() }), result: z.null() },
@@ -23,7 +25,7 @@ export const methods = {
   "trace.blob": { params: z.object({ hash: z.string() }), result: z.object({ base64: z.string() }) },
   "trace.annotate": { params: z.object({ sessionId: z.string(), seq: z.number().int(), note: z.string().default(""), kind: z.enum(["thumbs-up", "thumbs-down", "note", "correction"]).default("note") }), result: z.null() },
   // ---- added for the app (M3 to M5); additive to v1 ----
-  "hello": { params: z.object({}), result: z.object({ protocol: z.number().int(), platform: z.string(), hasKey: z.boolean(), defaults: z.object({ model: z.string(), mode: z.enum(["ask", "workspace", "full"]) }) }) },
+  "hello": { params: z.object({}), result: z.object({ protocol: z.number().int(), platform: z.string(), hasKey: z.boolean(), defaults: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.enum(["ask", "workspace", "full"]) }) }) },
   "project.list": { params: z.object({}), result: z.object({ projects: z.array(z.object({ id: z.string(), cwd: z.string(), sessions: z.number().int() })) }) },
   "session.setMode": { params: z.object({ sessionId: z.string(), mode: z.enum(["ask", "workspace", "full"]) }), result: z.null() },
   "approval.pending": { params: z.object({ sessionId: z.string().optional() }), result: z.object({ requests: z.array(z.unknown()) }) },
@@ -34,13 +36,21 @@ export const methods = {
   "changes.diff": { params: z.object({ sessionId: z.string(), path: z.string().optional() }), result: z.object({ patch: z.string() }) },
   "changes.restore": { params: z.object({ sessionId: z.string(), path: z.string() }), result: z.object({ outcome: z.enum(["restored", "deleted"]) }) },
   "comments.send": { params: z.object({ sessionId: z.string(), comments: z.array(z.object({ path: z.string(), line: z.number().int().positive(), text: z.string().min(1), quote: z.string().optional() })).min(1) }), result: z.null() },
-  "models.list": { params: z.object({}), result: z.object({ models: z.array(z.object({ id: z.string(), provider: z.string(), contextWindow: z.number().int().optional() })) }) },
+  "models.list": { params: z.object({ provider: z.string().optional() }).default({}), result: z.object({ provider: z.string(), models: z.array(z.object({ id: z.string(), provider: z.string(), name: z.string().optional(), contextWindow: z.number().int().optional(), reasoning: z.boolean().optional(), thinkingLevels: z.array(z.string()).optional(), inputPerMTok: z.number().optional(), outputPerMTok: z.number().optional() })) }) },
+  // Keys go in, never out: a result carries where a key comes from and its last four characters, nothing else.
+  "providers.list": { params: z.object({}), result: z.object({ providers: z.array(z.object({ id: z.string(), name: z.string(), models: z.number().int(), source: z.enum(["stored", "env", "none"]), hint: z.string().optional() })) }) },
+  "auth.set": { params: z.object({ provider: z.string(), key: z.string() }), result: z.null() },
+  "auth.remove": { params: z.object({ provider: z.string() }), result: z.object({ removed: z.boolean() }) },
+  "auth.test": { params: z.object({ provider: z.string(), model: z.string().optional() }), result: z.object({ ok: z.boolean(), model: z.string(), error: z.string().optional() }) },
   // ---- extensions, settings and git (M5); additive ----
   "extensions.list": { params: z.object({ cwd: z.string() }), result: z.unknown() },
   "extensions.trust": { params: z.object({ cwd: z.string(), server: z.string() }), result: z.unknown() },
   "settings.get": { params: z.object({ cwd: z.string().optional() }), result: z.unknown() },
   "settings.update": { params: z.object({ scope: z.enum(["global", "project"]), cwd: z.string().optional(), patch: z.record(z.string(), z.unknown()) }), result: z.unknown() },
   "git.status": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "git.branches": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "git.checkout": { params: z.object({ cwd: z.string(), branch: z.string() }), result: z.unknown() },
+  "git.createBranch": { params: z.object({ cwd: z.string(), name: z.string() }), result: z.unknown() },
   "git.commit": { params: z.object({ cwd: z.string(), message: z.string().min(1), paths: z.array(z.string()).optional() }), result: z.unknown() },
   "git.push": { params: z.object({ cwd: z.string() }), result: z.unknown() },
   "pr.list": { params: z.object({ cwd: z.string() }), result: z.unknown() },

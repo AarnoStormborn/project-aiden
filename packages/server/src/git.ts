@@ -37,6 +37,24 @@ export async function gitStatus(t: GitTools, cwd: string): Promise<GitStatus> {
   return s;
 }
 
+export interface BranchList { isRepo: boolean; current?: string; branches: string[]; dirty: number }
+export async function gitBranches(t: GitTools, cwd: string): Promise<BranchList> {
+  const s = await gitStatus(t, cwd); if (!s.isRepo) return { isRepo: false, branches: [], dirty: 0 };
+  const out = (await run(t.git, ["for-each-ref", "--format=%(refname:short)", "--sort=-committerdate", "refs/heads"], cwd, t.env, "git branches")).stdout;
+  return { isRepo: true, ...(s.branch && s.branch !== "(detached)" ? { current: s.branch } : {}), branches: out.split("\n").map((l) => l.trim()).filter(Boolean), dirty: s.changed.length };
+}
+/** Switch to an existing local branch. The name must be one git lists (never a flag or a path), and git itself refuses a switch that would overwrite changes. */
+export async function gitCheckout(t: GitTools, cwd: string, branch: string): Promise<BranchList> {
+  const have = (await gitBranches(t, cwd)).branches; if (!have.includes(branch)) throw new Error(`no local branch named ${branch}`);
+  await run(t.git, ["checkout", branch, "--"], cwd, t.env, "git checkout"); return gitBranches(t, cwd);
+}
+export async function gitCreateBranch(t: GitTools, cwd: string, name: string): Promise<BranchList> {
+  const n = name.trim(); if (!n || n.startsWith("-")) throw new Error("that is not a valid branch name");
+  try { await run(t.git, ["check-ref-format", "--branch", n], cwd, t.env, "git check-ref-format"); } catch { throw new Error(`"${n}" is not a valid branch name`); }
+  if ((await gitBranches(t, cwd)).branches.includes(n)) throw new Error(`a branch named ${n} already exists`);
+  await run(t.git, ["checkout", "-b", n], cwd, t.env, "git checkout -b"); return gitBranches(t, cwd);
+}
+
 export async function gitCommit(t: GitTools, cwd: string, message: string, paths?: string[]): Promise<{ commit: string }> {
   const st = await gitStatus(t, cwd); if (!st.isRepo) throw new RpcError(APP.badState, "this folder is not a git repository");
   const files = paths?.length ? paths : st.changed.map((c) => c.path);

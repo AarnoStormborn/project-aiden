@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { PiTransport, Session, findSessionFile, readRecords, rebuild, toAtif, validateAtif, BlobStore, type Mode, type SessionEvent, type Transport } from "@aiden/core";
+import { PiTransport, KeyStore, loadCatalog, Session, findSessionFile, readRecords, rebuild, toAtif, validateAtif, BlobStore, type Mode, type SessionEvent, type Transport } from "@aiden/core";
 
 export interface Io { stdin: () => Promise<string>; stdout: (s: string) => void; stderr: (s: string) => void; env: NodeJS.ProcessEnv; transport?: Transport }
 
@@ -22,6 +22,7 @@ Usage:
 run options:
   --cwd <dir>             project folder (default: current)
   --mode <ask|workspace|full>   permission mode (default: workspace; headless runs cannot approve, so asks are denied)
+  --provider <id>         provider (default: anthropic, or $AIDEN_PROVIDER); its key comes from Settings or its environment variable
   --model <id>            model id (default: ${DEFAULT_MODEL}, or $AIDEN_MODEL)
   --thinking <off|minimal|low|medium|high|xhigh|max>   (default: off)
   --max-cost <usd>        spend limit for the session (default: 5)
@@ -34,7 +35,7 @@ run options:
   --fetch-allow <hosts>   comma-separated hosts web_fetch may reach without asking
   --data-dir <dir>        where sessions live (default: $AIDEN_HOME or ~/.aiden)
 
-Environment: ANTHROPIC_API_KEY (never printed), AIDEN_BASE_URL (for a compatible server), AIDEN_HOME.
+Environment: ANTHROPIC_API_KEY or the provider's own variable (never printed), AIDEN_BASE_URL (for a compatible server), AIDEN_HOME.
 Exit codes: 0 done, 1 error or limit, 2 usage, 130 interrupted.`;
 
 const dataDirOf = (v: string | undefined, env: NodeJS.ProcessEnv) => v ?? env.AIDEN_HOME ?? join(homedir(), ".aiden");
@@ -57,7 +58,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
 
 async function run(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    cwd: { type: "string" }, mode: { type: "string" }, model: { type: "string" }, thinking: { type: "string" }, "max-cost": { type: "string" }, "max-minutes": { type: "string" },
+    cwd: { type: "string" }, mode: { type: "string" }, model: { type: "string" }, provider: { type: "string" }, thinking: { type: "string" }, "max-cost": { type: "string" }, "max-minutes": { type: "string" },
     resume: { type: "string" }, atif: { type: "string" }, json: { type: "boolean" }, "no-snapshots": { type: "boolean" }, "edit-variant": { type: "string" }, "fetch-allow": { type: "string" }, "data-dir": { type: "string" },
   } });
   const mode = (values.mode ?? "workspace") as Mode;
@@ -72,9 +73,12 @@ async function run(args: string[], io: Io): Promise<number> {
   if (!existsSync(cwd)) { io.stderr(`no such folder: ${cwd}\n`); return 2; }
   const dataDir = dataDirOf(values["data-dir"], io.env);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const key = io.env.ANTHROPIC_API_KEY;
-  const transport = io.transport ?? (key || io.env.AIDEN_BASE_URL ? new PiTransport({ ...(key ? { apiKey: key } : {}), ...(io.env.AIDEN_BASE_URL ? { baseUrl: io.env.AIDEN_BASE_URL } : {}) }) : undefined);
-  if (!transport) { io.stderr("no API key: set ANTHROPIC_API_KEY\n"); return 2; }
+  // The key comes from the store the app writes (Settings), then from the provider's own environment variable; --provider picks which.
+  const provider = values.provider ?? io.env.AIDEN_PROVIDER ?? "anthropic";
+  const keys = new KeyStore(dataDir); const base = io.env.AIDEN_BASE_URL;
+  const haveKey = keys.get(provider) !== undefined || base !== undefined || (!io.transport && (await (await loadCatalog(io.env)).checkAuth(provider).catch(() => undefined)) !== undefined);
+  const transport = io.transport ?? (haveKey ? new PiTransport({ keyFor: (p) => keys.get(p), env: io.env, ...(base ? { baseUrl: base } : {}) }) : undefined);
+  if (!transport) { io.stderr(`no API key for ${provider}: set its environment variable${provider === "anthropic" ? " (ANTHROPIC_API_KEY)" : ""}, or add one in the app's Settings\n`); return 2; }
 
   const onEvent = (e: SessionEvent) => {
     if (e.kind !== "record") return;
@@ -87,7 +91,7 @@ async function run(args: string[], io: Io): Promise<number> {
     else if (r.type === "notice") io.stderr(`  note: ${d.text}\n`);
   };
   const opts = {
-    dataDir, cwd, transport, mode, model: values.model ?? io.env.AIDEN_MODEL ?? DEFAULT_MODEL, source: "cli" as const, onEvent, editVariant: variant, snapshots: !values["no-snapshots"],
+    dataDir, cwd, transport, mode, provider, model: values.model ?? io.env.AIDEN_MODEL ?? DEFAULT_MODEL, source: "cli" as const, onEvent, editVariant: variant, snapshots: !values["no-snapshots"],
     thinking: (values.thinking ?? "off") as "off", limits: { maxCostUsd: maxCost, maxTurnMs: maxMin * 60_000 },
     ...(values["fetch-allow"] ? { fetchAllow: values["fetch-allow"].split(",").map((s) => s.trim()).filter(Boolean) } : {}),
   };

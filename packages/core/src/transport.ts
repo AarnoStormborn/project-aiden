@@ -36,18 +36,40 @@ export function zeroUsage(): AssistantMessage["usage"] {
 // ---------------------------------------------------------------------------------------------
 // pi-ai backed transport
 // ---------------------------------------------------------------------------------------------
+export interface PiTransportOptions {
+  apiKey?: string; baseUrl?: string;
+  /** Stored key for a provider (checked first). Without a stored key pi-ai falls back to the provider's environment variable. */
+  keyFor?: (provider: string) => string | undefined;
+  /** Where environment variables come from (tests inject one; default is process.env). */
+  env?: Record<string, string | undefined>;
+}
+type Catalog = ReturnType<typeof import("@earendil-works/pi-ai/providers/all").builtinModels>;
+const cleanEnv = (env: Record<string, string | undefined>): Record<string, string> => Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === "string"));
+
+/** One catalog per environment, built lazily because importing every provider is not free. */
+export async function loadCatalog(env: Record<string, string | undefined> = process.env): Promise<Catalog> {
+  const { builtinModels } = await import("@earendil-works/pi-ai/providers/all");
+  const { defaultProviderAuthContext } = await import("@earendil-works/pi-ai");
+  const base = (defaultProviderAuthContext as unknown as () => { fileExists(p: string): Promise<boolean> })();
+  return builtinModels({ authContext: { env: async (n: string) => env[n], fileExists: (p: string) => base.fileExists(p) } } as never);
+}
+
 export class PiTransport implements Transport {
-  private models: ReturnType<typeof import("@earendil-works/pi-ai/providers/all").builtinModels> | undefined;
-  private opts: { apiKey?: string; baseUrl?: string };
-  constructor(opts: { apiKey?: string; baseUrl?: string } = {}) { this.opts = opts; }
+  private models: Catalog | undefined;
+  private opts: PiTransportOptions;
+  constructor(opts: PiTransportOptions = {}) { this.opts = opts; }
   async call(req: ModelRequest, hooks: StreamHooks = {}): Promise<AssistantMessage> {
-    if (!this.models) this.models = (await import("@earendil-works/pi-ai/providers/all")).builtinModels();
+    if (!this.models) this.models = await loadCatalog(this.opts.env);
     const found = this.models.getModel(req.provider as never, req.model as never);
     if (!found) throw new Error(`unknown model ${req.provider}/${req.model}`);
     const model = this.opts.baseUrl ? { ...found, baseUrl: this.opts.baseUrl } : found;
+    const stored = this.opts.apiKey ?? this.opts.keyFor?.(req.provider);
+    // A missing key is reported before any request, naming the provider, so the person is told where to add it.
+    if (!stored && !this.opts.baseUrl && this.opts.keyFor && !(await this.models.checkAuth(req.provider))) return errorReply(`401 No API key for ${req.provider}. Add one in Settings, or set its environment variable before starting Aiden.`);
     const level = req.thinking ?? "off";
     const stream = this.models.streamSimple(model as never, { systemPrompt: req.system, messages: req.messages, tools: req.tools as never }, {
-      maxTokens: req.maxTokens, maxRetries: 0, ...(level !== "off" ? { reasoning: level } : {}), ...(req.signal ? { signal: req.signal } : {}), ...(this.opts.apiKey ? { apiKey: this.opts.apiKey } : {}),
+      maxTokens: req.maxTokens, maxRetries: 0, ...(level !== "off" ? { reasoning: level } : {}), ...(req.signal ? { signal: req.signal } : {}), ...(stored ? { apiKey: stored } : {}),
+      ...(this.opts.env ? { env: cleanEnv(this.opts.env) } : {}),
     } as never);
     for await (const e of stream as AsyncIterable<{ type: string; delta?: string }>) {
       if (e.type === "text_delta") hooks.onText?.(e.delta ?? "");
@@ -58,10 +80,40 @@ export class PiTransport implements Transport {
   }
 }
 
-/** Models the catalog knows for a provider (id, context window), for pickers. */
-export async function listModels(provider = "anthropic"): Promise<{ id: string; provider: string; contextWindow?: number }[]> {
-  const all = (await import("@earendil-works/pi-ai/providers/all")).builtinModels();
-  return all.getModels(provider).map((m) => ({ id: m.id, provider: m.provider, ...(typeof (m as { contextWindow?: number }).contextWindow === "number" ? { contextWindow: (m as { contextWindow: number }).contextWindow } : {}) }));
+export interface ModelInfo { id: string; name?: string; provider: string; contextWindow?: number; reasoning?: boolean; /** Effort levels the model accepts; absent when it does not reason. */ thinkingLevels?: string[]; inputPerMTok?: number; outputPerMTok?: number }
+/** pi-ai marks an unsupported level null in a model's thinkingLevelMap and leaves the rest to provider defaults. Without a map we offer only the common four (a guess: xhigh and max exist only where a map says so). */
+export function thinkingLevelsOf(m: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> }): string[] | undefined {
+  if (!m.reasoning) return undefined;
+  const map = m.thinkingLevelMap; const base = map ? ["off", "minimal", "low", "medium", "high", "xhigh", "max"] : ["off", "low", "medium", "high"];
+  const out = base.filter((l) => map?.[l] !== null && !(l === "minimal" && map?.[l] === undefined));
+  return out.length ? out : ["off"];
+}
+/** Models the catalog knows for a provider, for pickers. Cost is dollars per million tokens as the catalog states it. */
+export async function listModels(provider = "anthropic", env?: Record<string, string | undefined>): Promise<ModelInfo[]> {
+  const all = await loadCatalog(env);
+  return all.getModels(provider).map((m) => {
+    const x = m as unknown as { name?: string; contextWindow?: number; reasoning?: boolean; thinkingLevelMap?: Record<string, string | null>; cost?: { input?: number; output?: number } };
+    const levels = thinkingLevelsOf(x);
+    return { id: m.id, provider: m.provider, ...(x.name ? { name: x.name } : {}), ...(typeof x.contextWindow === "number" ? { contextWindow: x.contextWindow } : {}), ...(typeof x.reasoning === "boolean" ? { reasoning: x.reasoning } : {}), ...(levels ? { thinkingLevels: levels } : {}),
+      ...(typeof x.cost?.input === "number" ? { inputPerMTok: x.cost.input } : {}), ...(typeof x.cost?.output === "number" ? { outputPerMTok: x.cost.output } : {}) };
+  });
+}
+
+export interface ProviderInfo { id: string; name: string; models: number; source: "stored" | "env" | "none"; hint?: string }
+/** Every provider that takes an API key, with where its key comes from. Providers that only offer a subscription sign-in are left out (not built yet). */
+export async function listProviders(keys: { hint(p: string): string | undefined; get(p: string): string | undefined }, env?: Record<string, string | undefined>): Promise<ProviderInfo[]> {
+  const all = await loadCatalog(env);
+  const out: ProviderInfo[] = [];
+  for (const p of all.getProviders()) {
+    const auth = p.auth as { apiKey?: unknown } | undefined; const n = all.getModels(p.id).length;
+    if (!auth?.apiKey || n === 0) continue;
+    const stored = keys.get(p.id) !== undefined;
+    const source: ProviderInfo["source"] = stored ? "stored" : (await all.checkAuth(p.id).catch(() => undefined)) ? "env" : "none";
+    out.push({ id: p.id, name: p.name, models: n, source, ...(stored ? { hint: keys.hint(p.id) ?? "" } : {}) });
+  }
+  const known: Record<string, number> = { anthropic: 0, openai: 1, google: 2, openrouter: 3 };
+  const rank = (p: ProviderInfo) => (p.source !== "none" ? 0 : 10) + (known[p.id] ?? 5);
+  return out.sort((a, b) => (rank(a) - rank(b)) || a.name.localeCompare(b.name));
 }
 
 /** Used when no key is configured: the loop records a clear, non-retryable auth error instead of a crash. */

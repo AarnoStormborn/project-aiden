@@ -12,7 +12,7 @@ const extData = { skills: [{ name: "release", description: "Cut a release", sour
   mcp: [{ name: "fx", source: "global", command: "node", args: ["s.js"], disabled: false, disabledTools: [], trusted: true, state: "ready", tools: [{ name: "echo", description: "Echo", readOnly: true, enabled: true }, { name: "shout", description: "Up", readOnly: false, enabled: true }] }, { name: "projsrv", source: "project", command: "sh", args: ["x"], disabled: false, disabledTools: [], trusted: false, state: "needs trust", tools: [] }], notes: [] };
 
 describe("settings page", () => {
-  const setup = () => fake({ "settings.get": () => settingsData, "extensions.list": () => extData, "settings.update": (p) => ({ ...settingsData, global: { ...settingsData.global, ...p.patch } }) });
+  const setup = () => fake({ "providers.list": () => ({ providers: [] }), "models.list": () => ({ provider: "anthropic", models: [] }), "settings.get": () => settingsData, "extensions.list": () => extData, "settings.update": (p) => ({ ...settingsData, global: { ...settingsData.global, ...p.patch } }) });
   test("shows skills with their trust state, MCP servers with tools, refusal notes, and the data folder", async () => {
     const { store } = setup(); render(<Settings store={store} />); await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(2));
     const rel = screen.getAllByTestId("skill-row")[0]!; expect(within(rel).getByText("asks on first use")).toBeTruthy(); expect(within(screen.getAllByTestId("skill-row")[1]!).queryByText("asks on first use")).toBeNull();
@@ -20,7 +20,7 @@ describe("settings page", () => {
     expect(screen.getAllByTestId("mcp-row")).toHaveLength(2); expect(screen.getByText(/has not been started/)).toBeTruthy(); expect(screen.queryByLabelText(/Tool projsrv/)).toBeNull(); // an untrusted project server shows no tools: it was never started
   });
   test("an untrusted project server has a button that trusts that exact command and shows the result", async () => {
-    const f = fake({ "settings.get": () => settingsData, "extensions.list": () => extData, "extensions.trust": () => ({ ...extData, mcp: [extData.mcp[0], { ...extData.mcp[1], trusted: true, state: "ready", tools: [{ name: "t", description: "", readOnly: false, enabled: true }] }] }) });
+    const f = fake({ "providers.list": () => ({ providers: [] }), "models.list": () => ({ provider: "anthropic", models: [] }), "settings.get": () => settingsData, "extensions.list": () => extData, "extensions.trust": () => ({ ...extData, mcp: [extData.mcp[0], { ...extData.mcp[1], trusted: true, state: "ready", tools: [{ name: "t", description: "", readOnly: false, enabled: true }] }] }) });
     render(<Settings store={f.store} />); await waitFor(() => screen.getByText("Trust this command and start it")); fireEvent.click(screen.getByText("Trust this command and start it"));
     await waitFor(() => expect(f.rpc.calls).toContainEqual(["extensions.trust", { cwd: "/work/app", server: "projsrv" }])); await waitFor(() => screen.getByLabelText("Tool projsrv/t")); expect(screen.queryByText(/has not been started/)).toBeNull();
   });
@@ -30,11 +30,10 @@ describe("settings page", () => {
     expect(rpc.calls.find(([m]: any) => m === "settings.update")[1]).toEqual({ scope: "global", cwd: "/work/app", patch: { mcp: { servers: { fx: { command: "node", args: ["s.js"], disabledTools: ["shout"] } } } } });
     fireEvent.click(screen.getByLabelText("Enable skill notes")); await waitFor(() => expect(rpc.calls.filter(([m]: any) => m === "settings.update")).toHaveLength(2)); expect(rpc.calls.filter(([m]: any) => m === "settings.update")[1][1].patch).toEqual({ skills: { disabled: ["notes"] } });
   });
-  test("the project mode choice is sent as a project-scope update; the key box appears only in the desktop app and never shows the key back", async () => {
+  test("the project mode choice is sent as a project-scope update", async () => {
     const { store, rpc } = setup(); render(<Settings store={store} />); await waitFor(() => screen.getByLabelText("Project mode")); fireEvent.change(screen.getByLabelText("Project mode"), { target: { value: "ask" } });
-    await waitFor(() => expect(rpc.calls.find(([m, p]: any) => m === "settings.update" && p.scope === "project")).toBeTruthy()); expect(screen.queryByLabelText("API key")).toBeNull(); cleanup();
-    const saveKey = vi.fn(async () => {}); (window as any).aiden = { saveKey }; const s2 = setup(); render(<Settings store={s2.store} />); const box = await screen.findByLabelText("API key") as HTMLInputElement; expect(box.type).toBe("password");
-    fireEvent.change(box, { target: { value: "sk-ant-test-1234567890" } }); fireEvent.click(screen.getByText("Save to the system keychain")); await waitFor(() => expect(saveKey).toHaveBeenCalledWith("sk-ant-test-1234567890")); await waitFor(() => expect(box.value).toBe(""));
+    await waitFor(() => expect(rpc.calls.find(([m, p]: any) => m === "settings.update" && p.scope === "project")).toBeTruthy());
+    expect(rpc.calls.find(([m, p]: any) => m === "settings.update" && p.scope === "project")[1].patch).toEqual({ mode: "ask" }); // a project is never offered a provider or key
   });
 });
 

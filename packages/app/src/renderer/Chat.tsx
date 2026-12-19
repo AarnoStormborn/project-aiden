@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cacheHit, durationMs, splitTurn, toolCount, type Item, type ToolItem, type Turn } from "../shared/model.ts";
 import { money, secs, tokens } from "./format.ts";
 import { Markdown, StreamingMarkdown } from "./Markdown.tsx";
-import { type ApprovalReq, type LiveState, type Store, useStore } from "./store.ts";
+import { Composer, NewSession } from "./Composer.tsx";
+import { type ApprovalReq, type Store, useStore } from "./store.ts";
+
+export { Composer };
 
 const ICON: Record<string, string> = { running: "◌", awaiting: "⏸", ok: "✓", error: "✕", denied: "⊘", interrupted: "■" };
 const LABEL: Record<string, string> = { running: "running", awaiting: "waiting for you", ok: "done", error: "failed", denied: "declined", interrupted: "stopped" };
@@ -94,53 +97,16 @@ export function ApprovalCard({ a, store }: { a: ApprovalReq; store: Store }) {
   );
 }
 
-export function Composer({ store, sessionId, state }: { store: Store; sessionId: string; state?: LiveState }) {
-  const [text, setText] = useState(""); const busy = !!state?.busy;
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { ref.current?.focus(); }, [sessionId]);
-  const run = async (input: string, how: "start" | "steer") => {
-    const t = input.trim(); if (!t) return;
-    setText(""); // cleared before any await, so text typed while a command runs is not glued onto it
-    if (t.startsWith("/")) { await command(t); return; }
-    try { await store.rpc.call(how === "steer" ? "turn.steer" : "turn.start", { sessionId, input: t }); } catch (e) { store.error((e as Error).message); setText(t); }
-  };
-  const command = async (t: string): Promise<boolean> => {
-    const [c, arg] = t.split(/\s+/);
-    if (c === "/stop") { await store.rpc.call("turn.interrupt", { sessionId }); return true; }
-    if (c === "/mode" && arg && ["ask", "workspace", "full"].includes(arg)) { await store.rpc.call("session.setMode", { sessionId, mode: arg }).catch((e) => store.error(e.message)); return true; }
-    if (c === "/traces") { store.set({ view: "traces" }); return true; }
-    store.error(`Unknown command ${c}. Try /mode ask|workspace|full, /stop or /traces.`); return true;
-  };
-  return (
-    <div className="composer" data-testid="composer">
-      {state && state.queue.length > 0 && <div className="queued" data-testid="queued">{state.queue.length} queued: {state.queue.map((q, i) => <span key={i} className="chip">{q.slice(0, 40)}</span>)}</div>}
-      <textarea ref={ref} value={text} rows={2} placeholder={busy ? "Type to queue the next message, or steer the current one…" : "Ask Aiden to do something… (/mode, /stop, /traces)"} aria-label="Message"
-        onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void run(text, "start"); } }} />
-      <div className="row">
-        <span className="meta">{state ? `${state.model} · ` : ""}</span>
-        {state && <select aria-label="Permission mode" value={state.mode} disabled={busy} onChange={(e) => void store.rpc.call("session.setMode", { sessionId, mode: e.target.value }).catch((er) => store.error(er.message))}>
-          <option value="ask">Ask before changes</option><option value="workspace">Workspace (sandboxed)</option><option value="full">Full access</option></select>}
-        <span className="spacer" />
-        {busy && <button onClick={() => void run(text, "steer")} disabled={!text.trim()} title="Inject this before the next model call">Steer</button>}
-        {busy ? <button className="danger" onClick={() => void store.rpc.call("turn.interrupt", { sessionId })}>Stop</button> : null}
-        <button className="primary" onClick={() => void run(text, "start")} disabled={!text.trim()}>{busy ? "Queue" : "Send"}</button>
-      </div>
-    </div>
-  );
-}
-
 export function ChatPane({ store }: { store: Store }): ReactNode {
   const id = useStore(store, (s) => s.currentId); const chats = useStore(store, (s) => s.chats); const approvals = useStore(store, (s) => s.approvals);
-  const liveAll = useStore(store, (s) => s.live); const state = useStore(store, (s) => (id ? s.states[id] : undefined)); const hasKey = useStore(store, (s) => s.hasKey);
+  const liveAll = useStore(store, (s) => s.live); const state = useStore(store, (s) => (id ? s.states[id] : undefined));
   const end = useRef<HTMLDivElement>(null); const chat = store.chatOf(id); void chats;
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [chat.lastSeq, liveAll[id ?? ""]?.text, approvals.length]);
-  if (!id) return <div className="empty"><h2>Aiden</h2><p>Pick a session, or start a new one in a project folder.</p>{!hasKey && <p className="warn">No API key found. Set ANTHROPIC_API_KEY before starting, or add one in Settings.</p>}</div>;
+  if (!id) return <NewSession store={store} />;
   const mine = approvals.filter((a) => a.sessionId === id);
-  const ctx = state ? Math.min(100, Math.round((state.contextTokens / (store.state.models.find((m) => m.id === state.model)?.contextWindow ?? 200_000)) * 100)) : 0;
   return (
     <div className="chat">
-      <header className="chathead"><strong data-testid="cwd">{chat.cwd || state?.cwd}</strong><span className="spacer" />{state && <><span title="Spent this session">{money(state.costUsd)}</span><span title="Context window in use">ctx {ctx}%</span></>}</header>
-      {!hasKey && <div className="banner warn">No API key is set, so the model cannot be called. Set ANTHROPIC_API_KEY and restart, or add a key in Settings.</div>}
+      <header className="chathead"><strong data-testid="cwd">{chat.cwd || state?.cwd}</strong><span className="spacer" /></header>
       <div className="messages" data-testid="messages">
         {chat.turns.length === 0 && <div className="hint">Ask a question or describe a task.</div>}
         {chat.turns.map((t) => <TurnView key={t.id} turn={t} store={store} sessionId={id} {...(t.status === "running" && liveAll[id] ? { live: liveAll[id] } : {})} />)}

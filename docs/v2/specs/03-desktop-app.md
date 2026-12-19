@@ -26,7 +26,7 @@ trace, and any step in the trace jumps back to the chat.
 | Element | Behaviour |
 |---|---|
 | Project picker | open a folder, or "no project" for a general session with a scratch workspace |
-| Composer | model and permission mode visible; `/` commands; attachments |
+| Composer | design A, "Dock": mode, model and effort in the card; folder, branch and host below; cost meter; `/` commands. Attachments not built. See `report/log/2026-12-20-composer.md` |
 | While running | streaming text; queue (default), steer, or stop; live cost and context use |
 | Work blocks | tool calls and reasoning collapsed into one "worked" block per turn, expandable |
 | Tool row | what ran, status as icon plus style, duration, lines shown and hidden |
@@ -86,7 +86,7 @@ approve, edit, reject, suspend, roll back. Details in spec 04.
 
 ## 5. Settings
 
-Providers and keys (keychain), default model and mode, skills and instructions with their trust
+Providers and keys (an owner-only file in the data folder; the OS keychain is a later option), default model and mode, skills and instructions with their trust
 state, MCP servers and which of their tools are on, global and project settings, storage use and retention, data folder, export, delete
 all.
 

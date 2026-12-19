@@ -5,13 +5,13 @@ import { dirname, join } from "node:path";
 import { platform } from "node:os";
 import { PROTOCOL_VERSION, type Envelope } from "@aiden/protocol";
 import {
-  Session, SessionIndex, NoKeyTransport, BUILTIN_TOOLS, McpManager, discoverSkills, skillCatalog, skillTool, skillTrustKey, mcpTrustKey, loadSettings, globalSettingsPath, projectSettingsPath, settingsSchema, serverHash,
+  Session, SessionIndex, NoKeyTransport, PiTransport, KeyStore, loadCatalog, listProviders, BUILTIN_TOOLS, McpManager, discoverSkills, skillCatalog, skillTool, skillTrustKey, mcpTrustKey, loadSettings, globalSettingsPath, projectSettingsPath, settingsSchema, serverHash,
   type EffectiveSettings, type Skill, type SkillDiagnostic, listSessions, listModels, findSessionFile, readRecords, BlobStore, projectIdFor, newId,
   type ApprovalRequest, type ApprovalReply, type Mode, type SessionEvent, type Transport, type SessionOptions,
 } from "@aiden/core";
 import { APP, RpcError, type Handler } from "./rpc.ts";
 import { readFile, tree, safeJoin } from "./files.ts";
-import { gitCommit, gitPush, gitStatus, prCreate, prList, type GitTools } from "./git.ts";
+import { gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, prCreate, prList, type GitTools } from "./git.ts";
 
 export const EXPAND_CAP = 20_000; // characters of one tool output sent inline to a client; the full text stays in the blob (a guess, not measured)
 
@@ -39,8 +39,10 @@ type Thinking = NonNullable<SessionOptions["thinking"]>;
 export interface HubOptions {
   dataDir: string; home?: string;
   /** Returns the model transport, or undefined when no key is configured. */
-  makeTransport: () => Transport | undefined;
-  defaults?: { model: string; mode: Mode };
+  makeTransport?: () => Transport | undefined;
+  /** Endpoint override for a compatible server (AIDEN_BASE_URL); applies to every provider. */
+  baseUrl?: string;
+  defaults?: { provider?: string; model: string; mode: Mode };
   snapshots?: boolean; sleep?: (ms: number) => Promise<void>;
   /** Extra session options (tools, fetch allow list); the settings layer supplies these in M5. */
   sessionOptions?: (cwd: string) => Partial<SessionOptions>;
@@ -69,9 +71,19 @@ export class Hub {
   private index: SessionIndex;
   private mcp = new Map<string, { key: string; mgr: McpManager }>(); private retired: McpManager[] = [];
 
+  readonly keys: KeyStore; private defaultTransport: Transport;
+  /** The injected transport (tests) or the real one, which looks up the key of whichever provider a request names. */
+  private transport(): Transport | undefined { return this.o.makeTransport ? this.o.makeTransport() : this.defaultTransport; }
+  private async hasAuth(provider: string): Promise<boolean> {
+    if (this.o.makeTransport) return this.o.makeTransport() !== undefined;
+    if (this.keys.get(provider) !== undefined || this.o.baseUrl) return true;
+    return (await (await loadCatalog(this.o.env ?? process.env)).checkAuth(provider).catch(() => undefined)) !== undefined;
+  }
   constructor(o: HubOptions) {
     this.o = o; this.dataDir = o.dataDir;
     mkdirSync(o.dataDir, { recursive: true, mode: 0o700 });
+    this.keys = new KeyStore(o.dataDir);
+    this.defaultTransport = new PiTransport({ keyFor: (p) => this.keys.get(p), env: o.env ?? process.env, ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}) });
     this.approvalsFile = join(o.dataDir, "approvals.json"); this.index = new SessionIndex(o.dataDir);
   }
   /** What the model saw at one llm.start: the system text, the tool list, and every message of the conversation so far (from blobs). Each message is shortened for display; the blob has the whole. */
@@ -90,7 +102,13 @@ export class Hub {
     const sys = cd.systemRef ? safe(() => blobs.getText(cd.systemRef)) : undefined; const tools = cd.toolsRef ? safe(() => JSON.parse(blobs.getText(cd.toolsRef)) as any[]) : undefined;
     return { model: d.model, params: d.params, attempt: d.attempt, requestHash: d.requestHash, system: sys === undefined ? null : cut(sys), tools: tools?.map((x) => ({ name: x.name, description: String(x.description ?? "").slice(0, 300) })) ?? null, sections: cd.sections ?? [], messages };
   }
-  get defaults() { return this.o.defaults ?? { model: "claude-haiku-5-5", mode: "workspace" as Mode }; }
+  get defaults() {
+    const d = this.o.defaults ?? { model: "claude-haiku-5-5", mode: "workspace" as Mode };
+    // What the person chose in Settings wins over the built-in default; a project cannot change the provider.
+    const g = loadSettings({ dataDir: this.dataDir, cwd: join(this.dataDir, ".no-project") });
+    const provider = g.provider ?? d.provider ?? "anthropic";
+    return { provider, model: g.model ?? (provider === (d.provider ?? "anthropic") ? d.model : ""), mode: g.mode ?? d.mode };
+  }
   subscribe(fn: Notify): () => void { this.subs.add(fn); return () => this.subs.delete(fn); }
   private emit(method: string, params: unknown) { for (const f of this.subs) { try { f(method, params); } catch { /* one broken client must not stop the others */ } } }
   async close(): Promise<void> { for (const l of this.live.values()) { for (const p of l.pending.values()) p.resolve({ decision: "deny" }); l.session.interrupt(); await l.session.close(); } this.live.clear(); for (const m of [...this.mcp.values()].map((x) => x.mgr).concat(this.retired)) await m.close(); this.mcp.clear(); this.retired = []; }
@@ -166,17 +184,17 @@ export class Hub {
     let cur: Record<string, unknown> = {}; try { cur = JSON.parse(readFileSync(file, "utf8")); } catch { /* new file */ }
     const next = { ...cur, ...patch }; for (const k of Object.keys(next)) if (next[k] === null) delete next[k];
     const ok = settingsSchema.safeParse(next); if (!ok.success) throw new RpcError(APP.refused, `invalid settings: ${ok.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`);
+    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers", "provider"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`);
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, file);
     return this.settingsGet(cwd);
   }
 
   // ------------------------------------------------------------------------------------ sessions
-  private sessionOpts(cwd: string, projectId: string, id: string | undefined, o: { mode: Mode; model: string; thinking?: Thinking }, holder: { live?: Live }): SessionOptions {
-    const transport = this.o.makeTransport() ?? new NoKeyTransport();
+  private sessionOpts(cwd: string, projectId: string, id: string | undefined, o: { mode: Mode; model: string; provider: string; thinking?: Thinking }, holder: { live?: Live }): SessionOptions {
+    const transport = this.transport() ?? new NoKeyTransport();
     const approvals = this.projectApprovals(projectId);
     return {
-      dataDir: this.dataDir, cwd, transport, mode: o.mode, model: o.model, provider: "anthropic", source: "chat",
+      dataDir: this.dataDir, cwd, transport, mode: o.mode, model: o.model, provider: o.provider, source: "chat",
       ...(o.thinking ? { thinking: o.thinking } : {}), ...(this.o.home ? { home: this.o.home } : {}), ...(id ? { sessionId: id } : {}),
       ...(this.o.snapshots === false ? { snapshots: false } : {}), ...(this.o.sleep ? { sleep: this.o.sleep } : {}),
       projectRemembered: approvals, onRemember: (k) => { approvals.add(k); this.rememberForProject(projectId, k); },
@@ -198,12 +216,14 @@ export class Hub {
     };
   }
 
-  createSession(p: { cwd: string; mode?: Mode; model?: string; thinking?: Thinking }): string {
+  createSession(p: { cwd: string; mode?: Mode; model?: string; provider?: string; thinking?: Thinking }): string {
     if (!existsSync(p.cwd)) throw new RpcError(APP.notFound, `no such folder: ${p.cwd}`);
     const projectId = projectIdFor(this.dataDir, p.cwd);
     const holder: { live?: Live } = {};
-    const eff = this.extFor(p.cwd).settings; const model = p.model ?? eff.model ?? this.defaults.model;
-    const session = Session.create(this.sessionOpts(p.cwd, projectId, undefined, { mode: p.mode ?? eff.mode ?? this.defaults.mode, model, ...(p.thinking ? { thinking: p.thinking } : {}) }, holder));
+    const eff = this.extFor(p.cwd).settings; const d = this.defaults;
+    const provider = p.provider ?? d.provider; const model = p.model ?? (provider === d.provider ? eff.model ?? d.model : "");
+    if (!model) throw new RpcError(APP.badState, `choose a model for ${provider} first`);
+    const session = Session.create(this.sessionOpts(p.cwd, projectId, undefined, { mode: p.mode ?? eff.mode ?? d.mode, model, provider, ...(p.thinking ? { thinking: p.thinking } : {}) }, holder));
     holder.live = { session, cwd: p.cwd, projectId, model, pending: new Map(), lastInput: 0 };
     this.live.set(session.id, holder.live);
     this.emit("session.created", { sessionId: session.id });
@@ -220,16 +240,16 @@ export class Hub {
     const start = recs.find((r) => r.type === "session.start")?.data as { cwd?: string } | undefined;
     const cwd = start?.cwd ?? ""; if (!cwd || !existsSync(cwd)) throw new RpcError(APP.badState, `the project folder of this session no longer exists (${cwd})`);
     const projectId = projectIdFor(this.dataDir, cwd);
-    const model = (recs.find((r) => r.type === "llm.start")?.data as any)?.model ?? this.defaults.model;
+    const first = recs.filter((r) => r.type === "llm.start").at(-1)?.data as { model?: string; provider?: string; params?: { thinking?: Thinking } } | undefined; const model = first?.model ?? this.defaults.model; const provider = first?.provider ?? this.defaults.provider;
     const holder: { live?: Live } = {};
-    const session = Session.resume(this.sessionOpts(cwd, projectId, undefined, { mode: this.defaults.mode, model }, holder), id);
+    const session = Session.resume(this.sessionOpts(cwd, projectId, undefined, { mode: this.defaults.mode, model, provider, ...(first?.params?.thinking && first.params.thinking !== "off" ? { thinking: first.params.thinking } : {}) }, holder), id);
     holder.live = { session, cwd, projectId, model, pending: new Map(), lastInput: 0 };
     this.live.set(id, holder.live);
     return holder.live;
   }
 
   private stateOf(l: Live) {
-    return { sessionId: l.session.id, cwd: l.cwd, model: l.model, mode: l.session.permissionMode, busy: l.session.isBusy, queue: [...l.session.pendingQueue], pendingApprovals: l.pending.size, costUsd: l.session.costUsd, contextTokens: l.lastInput };
+    return { sessionId: l.session.id, cwd: l.cwd, provider: l.session.providerId, model: l.model, thinking: l.session.thinkingLevel, mode: l.session.permissionMode, busy: l.session.isBusy, queue: [...l.session.pendingQueue], pendingApprovals: l.pending.size, costUsd: l.session.costUsd, contextTokens: l.lastInput };
   }
   private pushState(l: Live) { this.emit("state", this.stateOf(l)); }
   liveStates() { return [...this.live.values()].map((l) => this.stateOf(l)); }
@@ -249,7 +269,7 @@ export class Hub {
   }
   private rawHandlers(): Record<string, Handler> {
     return {
-      "hello": async () => ({ protocol: PROTOCOL_VERSION, platform: platform(), hasKey: this.o.makeTransport() !== undefined, defaults: this.defaults }),
+      "hello": async () => { const d = this.defaults; return { protocol: PROTOCOL_VERSION, platform: platform(), hasKey: await this.hasAuth(d.provider), defaults: d }; },
       "project.list": () => {
         let table: Record<string, string> = {}; try { table = JSON.parse(readFileSync(join(this.dataDir, "projects.json"), "utf8")); } catch { /* none yet */ }
         const counts = new Map<string, number>(); for (const s of listSessions(this.dataDir)) counts.set(s.projectId, (counts.get(s.projectId) ?? 0) + 1);
@@ -265,6 +285,23 @@ export class Hub {
         return { state: this.stateOf(l), approvals: [...l.pending.values()].map((x) => x.req), seq: recs.length };
       },
       "session.resume": (p) => { this.ensure(p.sessionId); return null; },
+      "session.setModel": async (p) => {
+        const l = this.ensure(p.sessionId); if (l.session.isBusy) throw new RpcError(APP.badState, "wait for the running turn to finish before changing the model");
+        const info = (await listModels(p.provider, this.o.env ?? process.env)).find((m) => m.id === p.model); if (!info) throw new RpcError(APP.notFound, `${p.provider} has no model ${p.model}`);
+        l.session.setModel(p.provider, p.model); l.model = p.model;
+        // keep the effort valid for the new model: unchanged if it still applies, else medium, else the first the model offers, else off
+        const cur = l.session.thinkingLevel;
+        if (cur !== "off" && !info.thinkingLevels?.includes(cur)) l.session.setThinking((info.thinkingLevels?.includes("medium") ? "medium" : (info.thinkingLevels?.[0] ?? "off")) as Thinking);
+        this.pushState(l); return null;
+      },
+      "session.setThinking": async (p) => {
+        const l = this.ensure(p.sessionId); if (l.session.isBusy) throw new RpcError(APP.badState, "wait for the running turn to finish before changing the effort");
+        if (p.thinking !== "off") { const info = (await listModels(l.session.providerId, this.o.env ?? process.env)).find((m) => m.id === l.model); if (!info?.thinkingLevels?.includes(p.thinking)) throw new RpcError(APP.refused, `${l.model} does not offer effort "${p.thinking}"`); }
+        l.session.setThinking(p.thinking as Thinking); this.pushState(l); return null;
+      },
+      "git.branches": (p) => gitBranches(this.gitTools, this.projectRoot(p.cwd)),
+      "git.checkout": async (p) => { this.noBusyIn(p.cwd); return gitCheckout(this.gitTools, this.projectRoot(p.cwd), p.branch).catch((e) => { throw new RpcError(APP.refused, e.message); }); },
+      "git.createBranch": async (p) => { this.noBusyIn(p.cwd); return gitCreateBranch(this.gitTools, this.projectRoot(p.cwd), p.name).catch((e) => { throw new RpcError(APP.refused, e.message); }); },
       "session.setMode": (p) => { const l = this.ensure(p.sessionId); if (l.session.isBusy) throw new RpcError(APP.badState, "stop the running turn before changing the permission mode"); l.session.setMode(p.mode); this.pushState(l); return null; },
       "session.delete": async (p) => {
         const l = this.live.get(p.sessionId); if (l) { l.session.interrupt(); await l.session.close(); this.live.delete(p.sessionId); }
@@ -345,9 +382,44 @@ export class Hub {
         if (l.session.isBusy) { void l.session.send(body); this.pushState(l); } else await this.startTurn(l, body);
         return null;
       },
-      "models.list": async () => ({ models: await listModels("anthropic") }),
+      "models.list": async (p) => { const provider = p?.provider ?? this.defaults.provider; return { provider, models: await listModels(provider, this.o.env ?? process.env) }; },
+      "providers.list": async () => ({ providers: await listProviders(this.keys, this.o.env ?? process.env) }),
+      "auth.set": async (p) => {
+        await this.knownProvider(p.provider);
+        try { this.keys.set(p.provider, p.key); } catch (e) { throw new RpcError(APP.refused, (e as Error).message); }
+        return null;
+      },
+      "auth.remove": async (p) => ({ removed: this.keys.remove(p.provider) }),
+      "auth.test": async (p) => this.testAuth(p.provider, p.model),
     };
   }
+
+  /** A branch switch rewrites files, so it waits for any agent working in that folder. */
+  private noBusyIn(cwd: string): void {
+    for (const l of this.live.values()) if (l.cwd === cwd && l.session.isBusy) throw new RpcError(APP.badState, "the agent is working in this folder; stop it or wait for the turn to end before switching branches");
+  }
+  private async knownProvider(id: string): Promise<void> {
+    if (!(await listProviders(this.keys, this.o.env ?? process.env)).some((x) => x.id === id)) throw new RpcError(APP.notFound, `unknown provider ${id}`);
+  }
+  /** One tiny real request, so a wrong key or a wrong model is found now and not in the middle of a task. */
+  private async testAuth(provider: string, model?: string): Promise<{ ok: boolean; model: string; error?: string }> {
+    await this.knownProvider(provider);
+    let id = model;
+    if (!id) {
+      const ms = await listModels(provider, this.o.env ?? process.env);
+      // The cheapest model that is not free (free tiers are often rate limited), so a test costs well under a cent.
+      id = ms.filter((m) => (m.inputPerMTok ?? 0) + (m.outputPerMTok ?? 0) > 0).sort((a, b) => ((a.inputPerMTok ?? 0) + (a.outputPerMTok ?? 0)) - ((b.inputPerMTok ?? 0) + (b.outputPerMTok ?? 0)))[0]?.id ?? ms[0]?.id;
+    }
+    if (!id) return { ok: false, model: "", error: `${provider} has no models in the catalog` };
+    const t = this.transport(); if (!t) return { ok: false, model: id, error: "no model transport is configured" };
+    try {
+      const msg = await t.call({ provider, model: id, system: "", messages: [{ role: "user", content: "Reply with the single word OK.", timestamp: Date.now() }], tools: [], maxTokens: 16, thinking: "off" });
+      if (msg.stopReason === "error") return { ok: false, model: id, error: this.scrub(msg.errorMessage ?? "the request failed", provider) };
+      return { ok: true, model: id };
+    } catch (e) { return { ok: false, model: id, error: this.scrub((e as Error).message, provider) }; }
+  }
+  /** A provider's error text is shown to the person; take the stored key out of it in case a server echoed it. */
+  private scrub(s: string, provider: string): string { const k = this.keys.get(provider); return (k ? s.split(k).join("[key]") : s).slice(0, 400); }
 
   /** The first and last snapshot trees recorded for a session (start of the work and its latest state). */
   private snapshotTrees(l: Live): { first?: string; last?: string } {
