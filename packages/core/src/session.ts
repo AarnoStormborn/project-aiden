@@ -37,7 +37,7 @@ export interface Limits {
 }
 export const DEFAULT_LIMITS: Limits = { maxCostUsd: 5, maxTurnMs: 60 * 60 * 1000, maxAttempts: 4, repeatWarn: 3, repeatStop: 5, maxTokens: 16_000 };
 
-export interface ApprovalRequest { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; detail?: string }
+export interface ApprovalRequest { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; detail?: string; /** the call's arguments, so a client can show the command or the change first */ args?: unknown }
 export interface ApprovalReply { decision: "allow" | "deny"; remember?: "once" | "session" | "project" }
 export type Approver = (r: ApprovalRequest) => Promise<ApprovalReply>;
 
@@ -53,6 +53,10 @@ export interface SessionOptions {
   fetchAllow?: string[]; editVariant?: EditVariant; redactor?: Redactor;
   sleep?: (ms: number) => Promise<void>; httpGet?: ToolContext["httpGet"]; now?: () => number;
   onEvent?: (e: SessionEvent) => void; snapshots?: boolean; sessionId?: string;
+  /** Approvals remembered "for the project" (loaded by the host), and a callback to persist new ones. Session-scope approvals stay in memory. */
+  projectRemembered?: ReadonlySet<string>; onRemember?: (key: string) => void;
+  /** Extra system prompt sections from extensions (the skill catalog), and which extensions are in use, for the context.set record. */
+  extraSections?: PromptSection[]; extensions?: { skills: { id: string; hash: string }[]; mcp: { id: string; version: string; hash: string }[] };
 }
 
 export interface TurnResult {
@@ -73,7 +77,9 @@ export class Session {
   private limits: Limits;
   private tools: ToolDef<any>[];
   private ctx: ToolContext;
-  private remembered = new Set<string>();
+  private sessionRemembered = new Set<string>();
+  /** Policy sees the union of this session's and the project's remembered approvals. */
+  private get remembered(): ReadonlySet<string> { const a = this.sessionRemembered, b = this.o.projectRemembered; return { has: (k: string) => a.has(k) || !!b?.has(k) } as ReadonlySet<string>; }
   private msgHash = new WeakMap<object, string>();
   private lastContextHash = "";
   private busy = false;
@@ -128,6 +134,22 @@ export class Session {
   }
 
   async close(): Promise<void> { await this.ctx.shells.killAll(); }
+
+  /** A person's mark on a step or line. Written to the trace like any other record. */
+  mark(m: { kind: "thumbs-up" | "thumbs-down" | "note" | "correction" | "comment"; targetSeq?: number; note?: string; path?: string; line?: number; batchId?: string }): Envelope {
+    return this.rec("mark", m as Record<string, unknown>);
+  }
+  /** Record that a person ran a command that changed things (undo, mode change). */
+  recordCommand(kind: "model" | "undo" | "mode" | "other", detail?: unknown): void { this.rec("command", { kind, ...(detail === undefined ? {} : { detail }) }); }
+  /** Take a snapshot now (used before a restore so the restore can be undone). */
+  snapshotNow(): string | undefined { const t = this.snap?.take(); if (t) this.rec("snapshot", { tree: t }); return t; }
+  get snapshotter(): Snapshotter | undefined { return this.snap; }
+  get permissionMode(): Mode { return this.o.mode; }
+  /** Change the permission mode between turns. Recorded, so a trace shows when and by whom the rules changed. */
+  setMode(mode: Mode): void {
+    if (this.busy) throw new Error("cannot change the mode while a turn is running");
+    this.o.mode = mode; this.ctx.mode = mode; this.recordCommand("mode", { mode });
+  }
 
   /** Interrupt the running turn: abort the model call, kill running commands, drop queued input. */
   interrupt(): void { if (!this.busy) return; this.queueBuf = []; this.steerBuf = []; this.abort.abort(); }
@@ -260,14 +282,14 @@ export class Session {
   private notice(text: string, why: string, turnId: string): void { this.rec("notice", { text, why }, { turnId }); }
 
   private syncContext(turnId: string): PromptSection[] {
-    const sections = [coreSection(), environmentSection({ cwd: this.cwd, mode: this.o.mode, date: new Date(this.now()).toISOString().slice(0, 10), platform: platform(), sandbox: this.ctx.sandboxAvailable }), ...loadAgentsMd(this.cwd, this.o.dataDir, this.o.home)];
+    const sections = [coreSection(), environmentSection({ cwd: this.cwd, mode: this.o.mode, date: new Date(this.now()).toISOString().slice(0, 10), platform: platform(), sandbox: this.ctx.sandboxAvailable }), ...loadAgentsMd(this.cwd, this.o.dataDir, this.o.home), ...(this.o.extraSections ?? [])];
     this.system = buildSystem(sections);
     const toolsJson = JSON.stringify(toolSpecs(this.tools));
     const h = sha(this.system + toolsJson);
     if (h !== this.lastContextHash) {
       this.lastContextHash = h;
       this.rec("context.set", {
-        systemRef: this.writer.blob(this.system), toolsRef: this.writer.blob(toolsJson), extensions: [], skills: [], learnings: [],
+        systemRef: this.writer.blob(this.system), toolsRef: this.writer.blob(toolsJson), extensions: this.o.extensions?.mcp ?? [], skills: this.o.extensions?.skills ?? [], learnings: [],
         sections: sections.map((s) => ({ id: s.id, hash: hashText(s.text), ...(s.truncated ? { truncated: true } : {}) })),
       }, { turnId });
     }
@@ -340,7 +362,8 @@ export class Session {
       }
       const prepared = await Promise.all(group.map((c) => this.prepare(c, turnId)));
       // tool.start for every call in the group before any runs, so a crash shows exactly what was in flight.
-      for (const p of prepared) if (p.run) this.rec("tool.start", { callId: p.call.id, name: p.call.name, origin: "builtin", args: p.call.arguments, readOnly: p.tool?.readOnly ?? false }, { turnId });
+      // A call that is refused or invalid gets a start too, so every end has a start and a client can show it.
+      for (const p of prepared) this.rec("tool.start", { callId: p.call.id, name: p.call.name, origin: p.tool?.origin ?? "builtin", args: p.call.arguments, readOnly: p.tool?.readOnly ?? false }, { turnId });
       const t0s = prepared.map(() => performance.now());
       const outs = await Promise.all(prepared.map(async (p, i) => {
         if (!p.run) return p.early!;
@@ -397,18 +420,20 @@ export class Session {
       return { allow: false, text: `Denied: this needs approval (${d.reason}) and no one is available to ask. A run with nobody to ask cannot do this.` };
     }
     const w0 = performance.now();
-    const reply = await this.o.approver({ sessionId: this.id, callId: call.id, tool: tool.name, summary: tool.summary(args), rule: d.rule, reason: d.reason, noCheckpoint: tool.effect === "exec" });
+    const reply = await this.o.approver({ sessionId: this.id, callId: call.id, tool: tool.name, summary: tool.summary(args), rule: d.rule, reason: d.reason, noCheckpoint: tool.effect === "exec" || (tool.origin ?? "builtin") !== "builtin" && !tool.readOnly, args });
     const waitMs = performance.now() - w0; this.approvalWaitMs += waitMs;
     this.rec("approval", { ...base, decision: reply.decision, decidedBy: "user", waitMs }, { turnId });
     if (reply.decision === "deny") return { allow: false, text: `The user declined this call (${d.rule}). Do not retry it; ask the user how to proceed or choose another approach.` };
-    if (reply.remember === "session" || reply.remember === "project") this.remembered.add(rememberKey(tool.name, tool.effect, access));
+    const key = d.rule === "untrusted-extension" && access.trust ? access.trust.key : rememberKey(tool.name, tool.effect, access);
+    if (reply.remember === "session") this.sessionRemembered.add(key);
+    else if (reply.remember === "project") { this.sessionRemembered.add(key); this.o.onRemember?.(key); }
     return { allow: true };
   }
 
   /** Record the end of a call and add its result message to the conversation. */
   private finishCall(call: ToolCall, turnId: string | undefined, out: ToolOutput, o: { error?: string; durationMs: number; skipStart?: boolean }): void {
     const ids = turnId ? { turnId } : {};
-    if (!o.skipStart) this.rec("tool.start", { callId: call.id, name: call.name, origin: "builtin", args: call.arguments }, ids);
+    if (!o.skipStart) this.rec("tool.start", { callId: call.id, name: call.name, origin: this.tools.find((x) => x.name === call.name)?.origin ?? "builtin", args: call.arguments }, ids);
     const result: ToolResultMessage = { role: "toolResult", toolCallId: call.id, toolName: call.name, content: out.content, isError: out.isError, timestamp: this.now(), durationMs: Math.round(o.durationMs) };
     this.messages.push(result);
     for (const fc of out.fileChanges ?? []) {

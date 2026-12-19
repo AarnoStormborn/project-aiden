@@ -30,6 +30,10 @@ export type EditVariant = "strict" | "ladder";
 
 export interface ToolDef<A = unknown> {
   name: string; description: string; schema: z.ZodType<A>;
+  /** Where the tool comes from; "builtin" when absent. Recorded on tool.start. */
+  origin?: string;
+  /** The model-facing JSON schema when the tool's own (an MCP server's) is not a zod schema. */
+  jsonSchema?: object;
   effect: Effect;
   /** Safe to run in parallel with other read-only calls (spec 01 §5). */
   readOnly: boolean;

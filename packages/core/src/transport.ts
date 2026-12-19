@@ -58,6 +58,17 @@ export class PiTransport implements Transport {
   }
 }
 
+/** Models the catalog knows for a provider (id, context window), for pickers. */
+export async function listModels(provider = "anthropic"): Promise<{ id: string; provider: string; contextWindow?: number }[]> {
+  const all = (await import("@earendil-works/pi-ai/providers/all")).builtinModels();
+  return all.getModels(provider).map((m) => ({ id: m.id, provider: m.provider, ...(typeof (m as { contextWindow?: number }).contextWindow === "number" ? { contextWindow: (m as { contextWindow: number }).contextWindow } : {}) }));
+}
+
+/** Used when no key is configured: the loop records a clear, non-retryable auth error instead of a crash. */
+export class NoKeyTransport implements Transport {
+  async call(): Promise<AssistantMessage> { return errorReply("401 No API key is configured. Add one in Settings (or set ANTHROPIC_API_KEY before starting Aiden)."); }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scripted transport for tests and replay: each call consumes the next scripted reply.
 // A reply is an AssistantMessage, a function of the request, or an Error to throw.

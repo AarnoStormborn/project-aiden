@@ -53,7 +53,7 @@ describe("tools in the loop", () => {
     const { s } = makeSession(env, [toolReply([{ id: "1", name: "read", arguments: { path: "a.txt" } }, { id: "2", name: "glob", arguments: { pattern: "*" } }, { id: "3", name: "nope", arguments: {} }]), textReply("ok")]);
     await s.send("go");
     const starts = dataOf(s, "tool.start").map((d) => d.callId).sort(), ends = dataOf(s, "tool.end").map((d) => d.callId).sort();
-    expect(ends).toEqual(["1", "2", "3"]); expect(starts).toEqual(["1", "2"]); // the unknown tool never started
+    expect(ends).toEqual(["1", "2", "3"]); expect(starts).toEqual(["1", "2", "3"]); // a refused or unknown call still gets a start, so a client can show it (found while building the chat view)
     expect(toolResults(s).map((m) => m.toolCallId)).toEqual(["1", "2", "3"]);
   });
   test("an unknown tool and bad arguments come back as error results the model can read", async () => {

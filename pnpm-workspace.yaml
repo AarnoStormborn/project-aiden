@@ -4,5 +4,8 @@ packages:
 # Packages with install scripts we do not run: protobufjs (pulled in by pi-ai) and esbuild (its platform
 # binary arrives as an optional dependency, so the script is not needed). Stating it keeps `pnpm install` quiet.
 allowBuilds:
+  electron: true # downloads the Electron binary for the desktop app (packages/app); pinned in packages/app/package.json
   esbuild: false
   protobufjs: false
+minimumReleaseAgeExclude:
+  - ws@8.23.4

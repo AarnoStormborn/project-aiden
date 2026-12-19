@@ -27,3 +27,17 @@ Things found while building M0 to M2 that were deliberately not done. Each has t
 - A stray `ANTHROPIC_BASE_URL` in the shell breaks the `pi` run; the script unsets it.
 - Aiden's real input to Harbor tasks costs about 20 s of Node install per trial; bake Node into a base image or use `--skip-install` with a prebuilt image.
 - Publishable comparison (M8) needs a bigger task set, repeated runs and a fixed budget (decision D5, still open).
+
+## M3 to M5 (added 19 December 2026)
+
+- **The Electron window was never launched.** `pnpm install` was configured to fetch the binary (`allowBuilds: electron`) but the download did not finish in this environment. `src/main/main.ts` typechecks only. Also unchecked: whether Electron 45 can run the `.ts` main file directly, `safeStorage` on this machine, and the core running on the user's Node (`AIDEN_NODE`) rather than Electron's. Packaging and the install script (D4) come with the first run of the real app.
+- **Pull requests were tested against a fake `gh`.** Run once against a real repository. Review comments are counted, not shown.
+- **Line to step links are file-level.** The traces page links each changed file to the step that recorded it; a line in a diff does not yet link to the step that wrote it (needs per-edit hunks in `file.change`).
+- **The trace page has no conversation next to the timeline**; the inspector shows the selected step's text instead. Playback steps through rows every 500 ms; it is not time-scaled.
+- **Scrolling smoothness, first-token latency and a real 10,000-event session** (the 10,000 records measured were synthetic tool calls) are not measured.
+- **Search does not look inside blobs** (full tool output, model replies). Only the ask, final answer, commands, errors, changed paths and notices are indexed.
+- **MCP**: stdio only; no HTTP servers, no OAuth, no resources or prompts, no reconnect when a server dies mid-session (its calls fail with a message). A project's server is not started at all until the person trusts that exact command in Settings (a changed command is untrusted again); because its tools are unknown until it starts, the model cannot ask for them before then.
+- **Skills**: a changed skill takes effect in the next session. Install from Git, pinning, and the Agent Plugins layout are not built.
+- **Keys**: the browser build can only use `ANTHROPIC_API_KEY`; there is no key entry outside Electron.
+- **A trace that fails to parse reads as empty** when the damage is in the last two lines (the torn-write rule). Show a diagnostic.
+- **App polish not done**: compaction notice, context meter uses a 200k default when the model's window is unknown, no keyboard shortcuts in chat, narrow-window layout is rough.

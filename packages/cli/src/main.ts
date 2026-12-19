@@ -2,7 +2,8 @@
 // arrives with M3; the Session API it will wrap is the same one used here.
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { PiTransport, Session, findSessionFile, readRecords, rebuild, toAtif, validateAtif, BlobStore, type Mode, type SessionEvent, type Transport } from "@aiden/core";
 
@@ -16,6 +17,7 @@ Usage:
   aiden sessions                    list sessions
   aiden trace <session-id>          print a session's records, one line each
   aiden export <session-id> [-o f] [--include-messages]   write an ATIF v1.8 trajectory
+  aiden serve [--port n]            start the core for the desktop app or a browser; prints one JSON line with the address
 
 run options:
   --cwd <dir>             project folder (default: current)
@@ -45,6 +47,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     if (cmd === "sessions") return sessions(rest, io);
     if (cmd === "trace") return trace(rest, io);
     if (cmd === "export") return exportCmd(rest, io);
+    if (cmd === "serve") return await serveCmd(rest, io);
     io.stderr(`unknown command: ${cmd}\n\n${HELP}\n`); return 2;
   } catch (e) {
     if ((e as { code?: string }).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || (e as { code?: string }).code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") { io.stderr(`${(e as Error).message}\n`); return 2; }
@@ -158,3 +161,19 @@ function exportCmd(args: string[], io: Io): number {
   return 0;
 }
 void rebuild; void readFileSync;
+
+/** `aiden serve`: the core as a local server for the desktop app or a browser. Prints one JSON line {url, port, token, address}, then runs until it gets SIGINT/SIGTERM. */
+async function serveCmd(args: string[], io: Io): Promise<number> {
+  const { values } = parseArgs({ args, options: { port: { type: "string" }, static: { type: "string" }, "data-dir": { type: "string" } } });
+  let serve: typeof import("@aiden/server").serve;
+  try { ({ serve } = await import("@aiden/server")); } catch (e) { io.stderr(`serve is not available in this build (${(e as Error).message.split("\n")[0]}). The single-file bundle is for headless runs; run \`aiden serve\` from an installed checkout.\n`); return 1; }
+  const here = dirname(fileURLToPath(import.meta.url));
+  const staticDir = values.static ?? io.env.AIDEN_STATIC ?? resolve(here, "../../app/dist/renderer");
+  const port = values.port === undefined ? 0 : Number(values.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) { io.stderr("--port must be 0-65535\n"); return 2; }
+  const dataDir = dataDirOf(values["data-dir"], io.env);
+  const srv = await serve({ dataDir, ...(existsSync(staticDir) ? { staticDir } : {}), port, env: io.env });
+  io.stdout(JSON.stringify({ url: srv.url, port: srv.port, token: srv.token, address: srv.address, staticDir: existsSync(staticDir) ? staticDir : null }) + "\n");
+  await new Promise<void>((done) => { for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => done()); });
+  await srv.close(); return 0;
+}

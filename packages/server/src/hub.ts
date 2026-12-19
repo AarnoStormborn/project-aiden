@@ -1,0 +1,369 @@
+// The hub: every session the app has open, their approvals, and the JSON-RPC methods that act on them.
+// It imports nothing from Electron, so it runs in a terminal, a test or a benchmark container (spec 01 §2).
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { platform } from "node:os";
+import { PROTOCOL_VERSION, type Envelope } from "@aiden/protocol";
+import {
+  Session, SessionIndex, NoKeyTransport, BUILTIN_TOOLS, McpManager, discoverSkills, skillCatalog, skillTool, skillTrustKey, mcpTrustKey, loadSettings, globalSettingsPath, projectSettingsPath, settingsSchema, serverHash,
+  type EffectiveSettings, type Skill, type SkillDiagnostic, listSessions, listModels, findSessionFile, readRecords, BlobStore, projectIdFor, newId,
+  type ApprovalRequest, type ApprovalReply, type Mode, type SessionEvent, type Transport, type SessionOptions,
+} from "@aiden/core";
+import { APP, RpcError, type Handler } from "./rpc.ts";
+import { readFile, tree, safeJoin } from "./files.ts";
+import { gitCommit, gitPush, gitStatus, prCreate, prList, type GitTools } from "./git.ts";
+
+export const EXPAND_CAP = 20_000; // characters of one tool output sent inline to a client; the full text stays in the blob (a guess, not measured)
+
+/** A record plus `x`: the assistant message of an llm.end and the rendered output of a tool.end, so a client needs no second round trip. */
+export function expandRecord(r: Envelope, blobs: BlobStore): Envelope & { x?: unknown } {
+  const d = r.data as Record<string, any>;
+  try {
+    if (r.type === "llm.end" && Array.isArray(d.outputRefs) && d.outputRefs[0]) {
+      const m = blobs.getJson<{ content: { type: string; text?: string; thinking?: string; name?: string; arguments?: unknown; id?: string }[] }>(d.outputRefs[0]);
+      return { ...r, x: { content: m.content.map((b) => b.type === "text" ? { type: "text", text: b.text } : b.type === "thinking" ? { type: "thinking", text: b.thinking } : { type: b.type, name: b.name, id: b.id, arguments: b.arguments }) } };
+    }
+    if (r.type === "tool.end" && typeof d.renderedRef === "string") {
+      const m = blobs.getJson<{ content: { type: string; text?: string }[] }>(d.renderedRef);
+      const text = m.content.map((b) => (b.type === "text" ? b.text : "[image]")).join("\n");
+      return { ...r, x: { output: text.slice(0, EXPAND_CAP), outputTruncated: text.length > EXPAND_CAP, outputChars: text.length } };
+    }
+    if (r.type === "turn.start" && typeof d.messageRef === "string") return r; // the input text is already in data.input
+  } catch { /* a missing blob leaves the plain record; the client shows what it has */ }
+  return r;
+}
+
+export type Notify = (method: string, params: unknown) => void;
+type Thinking = NonNullable<SessionOptions["thinking"]>;
+
+export interface HubOptions {
+  dataDir: string; home?: string;
+  /** Returns the model transport, or undefined when no key is configured. */
+  makeTransport: () => Transport | undefined;
+  defaults?: { model: string; mode: Mode };
+  snapshots?: boolean; sleep?: (ms: number) => Promise<void>;
+  /** Extra session options (tools, fetch allow list); the settings layer supplies these in M5. */
+  sessionOptions?: (cwd: string) => Partial<SessionOptions>;
+  /** Binaries for the person's git and GitHub buttons; tests point these at fakes. */
+  git?: string; gh?: string; env?: NodeJS.ProcessEnv;
+  /** Turn MCP servers on. Off in tests that do not exercise them, so no child processes start. Default on. */
+  mcp?: boolean;
+}
+
+interface Ext { settings: EffectiveSettings; skills: Skill[]; diagnostics: SkillDiagnostic[]; mcp?: McpManager; mcpKey: string; startable: EffectiveSettings["mcpServers"]; mcpServers: number }
+
+interface Live {
+  session: Session; cwd: string; projectId: string; model: string;
+  pending: Map<string, { req: ApprovalRequest; resolve: (r: ApprovalReply) => void }>;
+  turnWaiter?: (turnId: string) => void;
+  /** Total input tokens of the last model call: how full the context window is. */
+  lastInput: number;
+}
+
+export class Hub {
+  readonly dataDir: string;
+  private o: HubOptions;
+  private live = new Map<string, Live>();
+  private subs = new Set<Notify>();
+  private approvalsFile: string;
+  private index: SessionIndex;
+  private mcp = new Map<string, { key: string; mgr: McpManager }>(); private retired: McpManager[] = [];
+
+  constructor(o: HubOptions) {
+    this.o = o; this.dataDir = o.dataDir;
+    mkdirSync(o.dataDir, { recursive: true, mode: 0o700 });
+    this.approvalsFile = join(o.dataDir, "approvals.json"); this.index = new SessionIndex(o.dataDir);
+  }
+  /** What the model saw at one llm.start: the system text, the tool list, and every message of the conversation so far (from blobs). Each message is shortened for display; the blob has the whole. */
+  contextAt(sessionId: string, seq: number) {
+    const file = findSessionFile(this.dataDir, sessionId); if (!file) throw new RpcError(APP.notFound, `no session ${sessionId}`);
+    const recs = readRecords(file); const start = recs.find((r) => r.seq === seq && r.type === "llm.start"); if (!start) throw new RpcError(APP.notFound, `record ${seq} is not a model call`);
+    const ctx = [...recs].reverse().find((r) => r.type === "context.set" && r.seq < seq); const blobs = new BlobStore(join(this.dataDir, "blobs"));
+    const CAP = 20_000; const cut = (s: string) => (s.length > CAP ? { text: s.slice(0, CAP), chars: s.length, truncated: true } : { text: s, chars: s.length, truncated: false });
+    const d = start.data as Record<string, any>; const cd = (ctx?.data ?? {}) as Record<string, any>;
+    const safe = <T,>(f: () => T): T | undefined => { try { return f(); } catch { return undefined; } };
+    const messages = ((d.partRefs ?? []) as string[]).map((h) => safe(() => blobs.getJson<{ role: string; content: unknown }>(h))).map((m) => {
+      if (!m) return { role: "unknown", blocks: [{ type: "missing", ...cut("(blob missing)") }] };
+      const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content as any[]);
+      return { role: m.role, blocks: content.map((b) => b.type === "text" ? { type: "text", ...cut(String(b.text)) } : b.type === "thinking" ? { type: "thinking", ...cut(String(b.thinking ?? "")) } : b.type === "toolCall" ? { type: "toolCall", name: b.name, ...cut(JSON.stringify(b.arguments)) } : b.type === "image" ? { type: "image" } : { type: String(b.type), ...cut(JSON.stringify(b)) }) };
+    });
+    const sys = cd.systemRef ? safe(() => blobs.getText(cd.systemRef)) : undefined; const tools = cd.toolsRef ? safe(() => JSON.parse(blobs.getText(cd.toolsRef)) as any[]) : undefined;
+    return { model: d.model, params: d.params, attempt: d.attempt, requestHash: d.requestHash, system: sys === undefined ? null : cut(sys), tools: tools?.map((x) => ({ name: x.name, description: String(x.description ?? "").slice(0, 300) })) ?? null, sections: cd.sections ?? [], messages };
+  }
+  get defaults() { return this.o.defaults ?? { model: "claude-haiku-5-5", mode: "workspace" as Mode }; }
+  subscribe(fn: Notify): () => void { this.subs.add(fn); return () => this.subs.delete(fn); }
+  private emit(method: string, params: unknown) { for (const f of this.subs) { try { f(method, params); } catch { /* one broken client must not stop the others */ } } }
+  async close(): Promise<void> { for (const l of this.live.values()) { for (const p of l.pending.values()) p.resolve({ decision: "deny" }); l.session.interrupt(); await l.session.close(); } this.live.clear(); for (const m of [...this.mcp.values()].map((x) => x.mgr).concat(this.retired)) await m.close(); this.mcp.clear(); this.retired = []; }
+
+  // ------------------------------------------------------------------------------------ project approvals
+  private projectApprovals(projectId: string): Set<string> {
+    try { return new Set((JSON.parse(readFileSync(this.approvalsFile, "utf8")) as Record<string, string[]>)[projectId] ?? []); } catch { return new Set(); }
+  }
+  private rememberForProject(projectId: string, key: string) {
+    let all: Record<string, string[]> = {};
+    try { all = JSON.parse(readFileSync(this.approvalsFile, "utf8")); } catch { /* first one */ }
+    all[projectId] = [...new Set([...(all[projectId] ?? []), key])];
+    const tmp = `${this.approvalsFile}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(all, null, 1), { mode: 0o600 }); renameSync(tmp, this.approvalsFile);
+  }
+
+
+  // ------------------------------------------------------------------------------------ extensions (skills, MCP, settings)
+  private get gitTools(): GitTools { return { git: this.o.git ?? "git", gh: this.o.gh ?? "gh", ...(this.o.env ? { env: this.o.env } : {}) }; }
+  /** Settings and skills are read from disk each time (cheap, and an edit shows up in the next session); MCP servers are started once per project and configuration. */
+  private extFor(cwd: string): Ext {
+    const settings = loadSettings({ dataDir: this.dataDir, cwd });
+    const found = discoverSkills({ dataDir: this.dataDir, cwd });
+    // A project's server is somebody else's program: it is not even started until the person trusts that exact command (extensions.trust).
+    const trusted = this.projectApprovals(projectIdFor(this.dataDir, cwd));
+    const servers = Object.fromEntries(Object.entries(settings.mcpServers).filter(([n, s]) => !s.disabled && (s.source === "global" || trusted.has(mcpTrustKey(cwd, n, serverHash(s))))));
+    const mcpKey = serverHashAll(servers);
+    const cur = this.mcp.get(cwd);
+    return { settings, skills: found.skills.filter((s) => !settings.disabledSkills.has(s.name)), diagnostics: found.diagnostics, ...(cur && cur.key === mcpKey ? { mcp: cur.mgr } : {}), mcpKey, startable: servers, mcpServers: Object.keys(servers).length };
+  }
+  /** Start this project's MCP servers if they are not running with the current configuration. */
+  async warm(cwd: string): Promise<void> {
+    if (this.o.mcp === false || !existsSync(cwd)) return;
+    const e = this.extFor(cwd); if (e.mcp || e.mcpServers === 0) return;
+    const old = this.mcp.get(cwd); if (old) this.retired.push(old.mgr); // sessions that already use it keep working; it is closed with the hub
+    const mgr = new McpManager({ cwd, servers: e.startable }); await mgr.start(); this.mcp.set(cwd, { key: e.mcpKey, mgr });
+  }
+  private async prepare(method: string, p: any): Promise<void> {
+    if (method === "session.create" || method === "extensions.list") { if (typeof p?.cwd === "string") await this.warm(p.cwd); return; }
+    if (typeof p?.sessionId !== "string" || this.live.has(p.sessionId)) return;
+    if (!/^(session\.resume|turn\.|comments\.)/.test(method)) return;
+    const file = findSessionFile(this.dataDir, p.sessionId); if (!file) return;
+    const cwd = (readRecords(file).find((r) => r.type === "session.start")?.data as { cwd?: string } | undefined)?.cwd; if (cwd) await this.warm(cwd);
+  }
+  private extensionOptions(cwd: string): Partial<SessionOptions> {
+    const e = this.extFor(cwd); const mcpTools = e.mcp?.tools() ?? []; const cat = skillCatalog(e.skills);
+    return {
+      tools: [...BUILTIN_TOOLS, ...(e.skills.length ? [skillTool(e.skills, cwd)] : []), ...mcpTools],
+      ...(cat ? { extraSections: [cat] } : {}), fetchAllow: e.settings.fetchAllow,
+      extensions: { skills: e.skills.map((s) => ({ id: `${s.source}:${s.name}`, hash: s.hash })), mcp: (e.mcp?.status ?? []).filter((s) => s.state === "ready").map((s) => ({ id: `mcp:${s.name}`, version: s.source, hash: s.hash })) },
+    };
+  }
+  private extensionsList(cwd: string) {
+    const e = this.extFor(cwd); const projectId = projectIdFor(this.dataDir, cwd); const trusted = this.projectApprovals(projectId);
+    const all = discoverSkills({ dataDir: this.dataDir, cwd }).skills;
+    return {
+      skills: all.map((s) => ({ name: s.name, description: s.description, source: s.source, hash: s.hash.slice(0, 12), disabled: e.settings.disabledSkills.has(s.name), trusted: s.source === "global" || trusted.has(skillTrustKey(cwd, s)) })),
+      diagnostics: e.diagnostics.map((d) => ({ dir: d.dir, problem: d.problem })),
+      mcp: Object.entries(e.settings.mcpServers).map(([name, cfg]) => {
+        const st = this.mcp.get(cwd)?.mgr.status.find((s) => s.name === name);
+        return { name, source: cfg.source, command: cfg.command, args: cfg.args, disabled: cfg.disabled, disabledTools: cfg.disabledTools, trusted: cfg.source === "global" || trusted.has(mcpTrustKey(cwd, name, serverHash(cfg))), state: cfg.disabled ? "disabled" : cfg.source === "project" && !trusted.has(mcpTrustKey(cwd, name, serverHash(cfg))) ? "needs trust" : st?.state ?? "not started", error: st?.error, tools: st?.tools ?? [] };
+      }),
+      notes: e.settings.notes,
+    };
+  }
+  private settingsGet(cwd?: string) {
+    const read = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return {}; } };
+    const eff = cwd ? loadSettings({ dataDir: this.dataDir, cwd }) : loadSettings({ dataDir: this.dataDir, cwd: join(this.dataDir, ".no-project") });
+    return { global: read(globalSettingsPath(this.dataDir)), project: cwd ? read(projectSettingsPath(cwd)) : null, effective: { model: eff.model, mode: eff.mode, fetchAllow: eff.fetchAllow, disabledSkills: [...eff.disabledSkills] }, notes: eff.notes, dataDir: this.dataDir };
+  }
+  private settingsUpdate(scope: "global" | "project", cwd: string | undefined, patch: Record<string, unknown>) {
+    let file: string;
+    if (scope === "project") { if (!cwd) throw new RpcError(APP.badState, "a project scope needs a folder"); this.projectRoot(cwd); file = projectSettingsPath(cwd); } else file = globalSettingsPath(this.dataDir);
+    let cur: Record<string, unknown> = {}; try { cur = JSON.parse(readFileSync(file, "utf8")); } catch { /* new file */ }
+    const next = { ...cur, ...patch }; for (const k of Object.keys(next)) if (next[k] === null) delete next[k];
+    const ok = settingsSchema.safeParse(next); if (!ok.success) throw new RpcError(APP.refused, `invalid settings: ${ok.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, file);
+    return this.settingsGet(cwd);
+  }
+
+  // ------------------------------------------------------------------------------------ sessions
+  private sessionOpts(cwd: string, projectId: string, id: string | undefined, o: { mode: Mode; model: string; thinking?: Thinking }, holder: { live?: Live }): SessionOptions {
+    const transport = this.o.makeTransport() ?? new NoKeyTransport();
+    const approvals = this.projectApprovals(projectId);
+    return {
+      dataDir: this.dataDir, cwd, transport, mode: o.mode, model: o.model, provider: "anthropic", source: "chat",
+      ...(o.thinking ? { thinking: o.thinking } : {}), ...(this.o.home ? { home: this.o.home } : {}), ...(id ? { sessionId: id } : {}),
+      ...(this.o.snapshots === false ? { snapshots: false } : {}), ...(this.o.sleep ? { sleep: this.o.sleep } : {}),
+      projectRemembered: approvals, onRemember: (k) => { approvals.add(k); this.rememberForProject(projectId, k); },
+      approver: (req) => new Promise<ApprovalReply>((resolve) => {
+        const l = holder.live!; l.pending.set(req.callId, { req, resolve });
+        this.emit("approval.request", req); this.pushState(l);
+      }),
+      onEvent: (e: SessionEvent) => {
+        const l = holder.live; if (!l) return;
+        if (e.kind === "delta") { this.emit("delta", { sessionId: l.session.id, kind: e.type, delta: e.delta }); return; }
+        const r = e.record;
+        if (r.type === "turn.start") l.turnWaiter?.(r.turn_id ?? "");
+        if (r.type === "llm.end") { const u = (r.data as any).usage; l.lastInput = (u?.input ?? 0) + (u?.cacheRead ?? 0) + (u?.cacheWrite ?? 0); }
+        this.emit("event", expandRecord(r, l.session.writer.blobs));
+        if (r.type === "turn.start" || r.type === "turn.end" || r.type === "llm.end") this.pushState(l);
+      },
+      ...this.extensionOptions(cwd),
+      ...this.o.sessionOptions?.(cwd),
+    };
+  }
+
+  createSession(p: { cwd: string; mode?: Mode; model?: string; thinking?: Thinking }): string {
+    if (!existsSync(p.cwd)) throw new RpcError(APP.notFound, `no such folder: ${p.cwd}`);
+    const projectId = projectIdFor(this.dataDir, p.cwd);
+    const holder: { live?: Live } = {};
+    const eff = this.extFor(p.cwd).settings; const model = p.model ?? eff.model ?? this.defaults.model;
+    const session = Session.create(this.sessionOpts(p.cwd, projectId, undefined, { mode: p.mode ?? eff.mode ?? this.defaults.mode, model, ...(p.thinking ? { thinking: p.thinking } : {}) }, holder));
+    holder.live = { session, cwd: p.cwd, projectId, model, pending: new Map(), lastInput: 0 };
+    this.live.set(session.id, holder.live);
+    this.emit("session.created", { sessionId: session.id });
+    this.pushState(holder.live);
+    return session.id;
+  }
+
+  /** The live session, resuming it from its trace if the app has not opened it since start. */
+  ensure(id: string): Live {
+    const have = this.live.get(id); if (have) return have;
+    const file = findSessionFile(this.dataDir, id);
+    if (!file) throw new RpcError(APP.notFound, `no session ${id}`);
+    const recs = readRecords(file);
+    const start = recs.find((r) => r.type === "session.start")?.data as { cwd?: string } | undefined;
+    const cwd = start?.cwd ?? ""; if (!cwd || !existsSync(cwd)) throw new RpcError(APP.badState, `the project folder of this session no longer exists (${cwd})`);
+    const projectId = projectIdFor(this.dataDir, cwd);
+    const model = (recs.find((r) => r.type === "llm.start")?.data as any)?.model ?? this.defaults.model;
+    const holder: { live?: Live } = {};
+    const session = Session.resume(this.sessionOpts(cwd, projectId, undefined, { mode: this.defaults.mode, model }, holder), id);
+    holder.live = { session, cwd, projectId, model, pending: new Map(), lastInput: 0 };
+    this.live.set(id, holder.live);
+    return holder.live;
+  }
+
+  private stateOf(l: Live) {
+    return { sessionId: l.session.id, cwd: l.cwd, model: l.model, mode: l.session.permissionMode, busy: l.session.isBusy, queue: [...l.session.pendingQueue], pendingApprovals: l.pending.size, costUsd: l.session.costUsd, contextTokens: l.lastInput };
+  }
+  private pushState(l: Live) { this.emit("state", this.stateOf(l)); }
+  liveStates() { return [...this.live.values()].map((l) => this.stateOf(l)); }
+
+  private async startTurn(l: Live, input: string): Promise<string> {
+    const wait = new Promise<string>((res) => { l.turnWaiter = res; });
+    const done = l.session.send(input).catch((e: Error) => { this.emit("error", { sessionId: l.session.id, message: e.message }); return undefined; }).then(() => { this.pushState(l); return ""; });
+    // When busy, send() queues and no turn starts here; answer at once.
+    if (l.session.isBusy && l.session.pendingQueue.includes(input)) { this.pushState(l); return ""; }
+    return await Promise.race([wait, done]);
+  }
+
+  // ------------------------------------------------------------------------------------ methods
+  handlers(): Record<string, Handler> {
+    const h = this.rawHandlers();
+    return Object.fromEntries(Object.entries(h).map(([name, fn]) => [name, async (p: any) => { await this.prepare(name, p); return fn(p); }]));
+  }
+  private rawHandlers(): Record<string, Handler> {
+    return {
+      "hello": async () => ({ protocol: PROTOCOL_VERSION, platform: platform(), hasKey: this.o.makeTransport() !== undefined, defaults: this.defaults }),
+      "project.list": () => {
+        let table: Record<string, string> = {}; try { table = JSON.parse(readFileSync(join(this.dataDir, "projects.json"), "utf8")); } catch { /* none yet */ }
+        const counts = new Map<string, number>(); for (const s of listSessions(this.dataDir)) counts.set(s.projectId, (counts.get(s.projectId) ?? 0) + 1);
+        return { projects: Object.entries(table).filter(([cwd]) => existsSync(cwd)).map(([cwd, id]) => ({ id, cwd, sessions: counts.get(id) ?? 0 })) };
+      },
+      "session.create": (p) => ({ sessionId: this.createSession(p) }),
+      "session.list": (p) => {
+        const live = new Map(this.liveStates().map((s) => [s.sessionId, s]));
+        return { sessions: listSessions(this.dataDir, p.project ? { projectId: p.project } : {}).map((s) => ({ ...s, updated: s.updated, live: live.get(s.id) ?? null })) };
+      },
+      "session.get": (p) => {
+        const l = this.ensure(p.sessionId); const recs = readRecords(l.session.writer.file);
+        return { state: this.stateOf(l), approvals: [...l.pending.values()].map((x) => x.req), seq: recs.length };
+      },
+      "session.resume": (p) => { this.ensure(p.sessionId); return null; },
+      "session.setMode": (p) => { const l = this.ensure(p.sessionId); if (l.session.isBusy) throw new RpcError(APP.badState, "stop the running turn before changing the permission mode"); l.session.setMode(p.mode); this.pushState(l); return null; },
+      "session.delete": async (p) => {
+        const l = this.live.get(p.sessionId); if (l) { l.session.interrupt(); await l.session.close(); this.live.delete(p.sessionId); }
+        const file = findSessionFile(this.dataDir, p.sessionId); if (!file) throw new RpcError(APP.notFound, `no session ${p.sessionId}`);
+        const { rmSync } = await import("node:fs"); rmSync(file); this.emit("session.deleted", { sessionId: p.sessionId }); return null;
+      },
+      "turn.start": async (p) => {
+        const l = this.ensure(p.sessionId);
+        if (l.session.isBusy) { void l.session.send(p.input); this.pushState(l); return { turnId: "" }; } // typed while busy is queued, never lost
+        return { turnId: await this.startTurn(l, p.input) };
+      },
+      "turn.queue": (p) => { const l = this.ensure(p.sessionId); void l.session.send(p.input); this.pushState(l); return null; },
+      "turn.steer": (p) => { const l = this.ensure(p.sessionId); l.session.steer(p.input); this.pushState(l); return null; },
+      "turn.interrupt": (p) => {
+        const l = this.ensure(p.sessionId);
+        for (const x of l.pending.values()) x.resolve({ decision: "deny" }); l.pending.clear(); // a stopped turn must not wait on a question nobody will answer
+        l.session.interrupt(); this.pushState(l); return null;
+      },
+      "approval.pending": (p) => ({ requests: [...this.live.values()].filter((l) => !p.sessionId || l.session.id === p.sessionId).flatMap((l) => [...l.pending.values()].map((x) => x.req)) }),
+      "approval.respond": (p) => {
+        const l = this.live.get(p.sessionId); const w = l?.pending.get(p.callId);
+        if (!l || !w) throw new RpcError(APP.notFound, "that approval is no longer waiting (someone else answered, or the turn was stopped)");
+        l.pending.delete(p.callId); w.resolve({ decision: p.decision, remember: p.remember }); this.emit("approval.resolved", { sessionId: p.sessionId, callId: p.callId, decision: p.decision }); this.pushState(l); return null;
+      },
+      "trace.events": (p) => {
+        const file = findSessionFile(this.dataDir, p.sessionId); if (!file) throw new RpcError(APP.notFound, `no session ${p.sessionId}`);
+        const recs = readRecords(file).filter((r) => r.seq >= p.fromSeq); const sliced = p.limit ? recs.slice(0, p.limit) : recs;
+        const blobs = new BlobStore(join(this.dataDir, "blobs")); const events = p.expand ? sliced.map((r) => expandRecord(r, blobs)) : sliced;
+        return { events, nextSeq: events.length ? events.at(-1)!.seq + 1 : p.fromSeq };
+      },
+      "trace.blob": (p) => {
+        if (!/^[0-9a-f]{64}$/.test(p.hash)) throw new RpcError(APP.refused, "not a blob hash");
+        const blobs = new BlobStore(join(this.dataDir, "blobs")); if (!blobs.has(p.hash)) throw new RpcError(APP.notFound, "no such blob");
+        return { base64: blobs.get(p.hash).toString("base64") };
+      },
+      "trace.annotate": (p) => { const l = this.ensure(p.sessionId); l.session.mark({ kind: p.kind, targetSeq: p.seq, ...(p.note ? { note: p.note } : {}) }); return null; },
+      "trace.search": (p) => this.index.search(p.query, { limit: p.limit, errorsOnly: p.errorsOnly, ...(p.status ? { status: p.status as any } : {}), ...(p.project ? { projectId: p.project } : {}) }),
+      "trace.context": (p) => this.contextAt(p.sessionId, p.seq),
+      "extensions.trust": async (p) => {
+        const root = this.projectRoot(p.cwd); const cfg = loadSettings({ dataDir: this.dataDir, cwd: root }).mcpServers[p.server];
+        if (!cfg || cfg.source !== "project") throw new RpcError(APP.notFound, `no project server named ${p.server}`);
+        const key = mcpTrustKey(root, p.server, serverHash(cfg)); this.rememberForProject(projectIdFor(this.dataDir, root), key); await this.warm(root); return this.extensionsList(root);
+      },
+      "extensions.list": (p) => this.extensionsList(this.projectRoot(p.cwd)),
+      "settings.get": (p) => this.settingsGet(p.cwd ? this.projectRoot(p.cwd) : undefined),
+      "settings.update": (p) => this.settingsUpdate(p.scope, p.cwd, p.patch),
+      "git.status": (p) => gitStatus(this.gitTools, this.projectRoot(p.cwd)),
+      "git.commit": (p) => gitCommit(this.gitTools, this.projectRoot(p.cwd), p.message, p.paths),
+      "git.push": (p) => gitPush(this.gitTools, this.projectRoot(p.cwd)),
+      "pr.list": (p) => prList(this.gitTools, this.projectRoot(p.cwd)),
+      "pr.create": (p) => prCreate(this.gitTools, this.projectRoot(p.cwd), { title: p.title, body: p.body, draft: p.draft }),
+      "files.tree": (p) => tree(this.projectRoot(p.cwd), p.dir),
+      "files.read": (p) => readFile(this.projectRoot(p.cwd), p.path),
+      "changes.session": (p) => {
+        const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
+        if (!sn) return { files: [], noSnapshots: true };
+        if (!trees.first) return { files: [], noSnapshots: false }; // no tree has been recorded yet: nothing has changed
+        const now = sn.take() ?? trees.last; if (!now) return { files: [], noSnapshots: true };
+        return { files: sn.diff(trees.first, now), noSnapshots: false };
+      },
+      "changes.diff": (p) => {
+        const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
+        if (!sn || !trees.first) return { patch: "" };
+        const now = sn.take() ?? trees.last; return { patch: now ? sn.patch(trees.first, now, p.path) : "" };
+      },
+      "changes.restore": (p) => {
+        const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
+        if (l.session.isBusy) throw new RpcError(APP.badState, "stop the running turn before restoring a file");
+        if (!sn || !trees.first) throw new RpcError(APP.badState, "this session has no snapshots to restore from");
+        safeJoin(l.cwd, p.path);
+        l.session.snapshotNow(); // the restore is itself undoable
+        const outcome = sn.restore(trees.first, p.path); l.session.recordCommand("undo", { path: p.path, outcome }); return { outcome };
+      },
+      "comments.send": async (p) => {
+        const l = this.ensure(p.sessionId); const batchId = newId();
+        for (const c of p.comments) l.session.mark({ kind: "comment", path: c.path, line: c.line, note: c.text, batchId });
+        const body = "Review comments on your changes:\n\n" + p.comments.map((c: { path: string; line: number; text: string; quote?: string }) => `- ${c.path}:${c.line}${c.quote ? `  (${c.quote.trim().slice(0, 120)})` : ""}\n  ${c.text.replace(/\n/g, "\n  ")}`).join("\n");
+        if (l.session.isBusy) { void l.session.send(body); this.pushState(l); } else await this.startTurn(l, body);
+        return null;
+      },
+      "models.list": async () => ({ models: await listModels("anthropic") }),
+    };
+  }
+
+  /** The first and last snapshot trees recorded for a session (start of the work and its latest state). */
+  private snapshotTrees(l: Live): { first?: string; last?: string } {
+    const trees = readRecords(l.session.writer.file).filter((r) => r.type === "snapshot").map((r) => (r.data as { tree: string }).tree);
+    return { ...(trees[0] ? { first: trees[0] } : {}), ...(trees.at(-1) ? { last: trees.at(-1)! } : {}) };
+  }
+  /** files.* only serve folders that are registered projects, so a client cannot read arbitrary directories. */
+  private projectRoot(cwd: string): string {
+    let table: Record<string, string> = {}; try { table = JSON.parse(readFileSync(join(this.dataDir, "projects.json"), "utf8")); } catch { /* none */ }
+    const known = new Set(Object.keys(table)); for (const l of this.live.values()) known.add(l.cwd);
+    let real = cwd; try { real = realpathSync(cwd); } catch { /* falls through to the check */ }
+    if (!known.has(cwd) && !known.has(real)) throw new RpcError(APP.refused, `${cwd} is not an open project`);
+    return cwd;
+  }
+}
+
+function serverHashAll(servers: Record<string, { command: string; args: string[]; env: Record<string, string>; disabledTools: string[] }>): string {
+  return JSON.stringify(Object.entries(servers).sort(([a], [b]) => a.localeCompare(b)).map(([n, s]) => [n, serverHash(s as any), s.disabledTools]));
+}

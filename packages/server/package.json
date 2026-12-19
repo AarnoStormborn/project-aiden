@@ -1,0 +1,23 @@
+{
+  "name": "@aiden/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aiden/core": "workspace:*",
+    "@aiden/protocol": "workspace:*",
+    "ws": "8.23.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "vitest": "5.1.2"
+  }
+}

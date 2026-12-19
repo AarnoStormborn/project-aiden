@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@aiden/core": "workspace:*",
-    "@aiden/protocol": "workspace:*"
+    "@aiden/protocol": "workspace:*",
+    "@aiden/server": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.12"

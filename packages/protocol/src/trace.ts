@@ -83,6 +83,12 @@ export const recordData = {
   "agent.end": z.object({ childSessionId: z.string(), usage }),
   command: z.object({ kind: z.enum(["model", "undo", "mode", "other"]), detail: z.unknown().optional() }),
   diagnostic: z.object({ level: z.enum(["debug", "info", "warn", "error"]), code: z.string(), message: z.string() }),
+  // Added after format v1 was frozen (an added record type is allowed): a person's mark on a step or a line (spec 03 §3 screen 3, §3a).
+  mark: z.object({
+    kind: z.enum(["thumbs-up", "thumbs-down", "note", "correction", "comment"]),
+    targetSeq: z.number().int().nonnegative().optional(), note: z.string().optional(),
+    path: z.string().optional(), line: z.number().int().positive().optional(), batchId: z.string().optional(),
+  }),
 } as const;
 
 export type RecordType = keyof typeof recordData;

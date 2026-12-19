@@ -1,0 +1,8 @@
+#!/bin/sh
+# A fake `gh` for tests: prints canned JSON for `pr list`, a URL for `pr create`, and records its arguments.
+echo "$@" >> "$FAKE_GH_LOG"
+case "$1 $2" in
+  "pr list") cat "$FAKE_GH_LIST" ;;
+  "pr create") echo "https://github.com/example/repo/pull/7" ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac

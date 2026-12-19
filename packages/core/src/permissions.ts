@@ -10,6 +10,8 @@ export interface Access {
   reads: string[]; writes: string[];
   exec?: { command: string; needsNetwork: boolean; sandboxed: boolean };
   fetch?: { url: string; host: string };
+  /** A call that runs someone else's content (a project skill or MCP server). It asks on first use and again when that content changes (spec 01 §7); `key` names the content by hash, so a change is a new key. */
+  trust?: { key: string; reason: string };
 }
 export interface Decision { action: "allow" | "ask" | "deny"; rule: string; reason: string }
 export interface PolicyConfig {
@@ -35,7 +37,7 @@ export function decide(tool: string, effect: Effect, access: Access, cfg: Policy
   const real = (p: string) => canonical(p, cfg.cwd);
   const cwd = real(cfg.cwd), data = real(cfg.dataDir), home = real(cfg.home);
   const full = cfg.mode === "full";
-  const key = rememberKey(tool, effect, access);
+  const key = rememberKey(tool, effect, { ...access, trust: undefined as never });
 
   // 1. Hard denies (never upgraded).
   for (const w of access.writes.map(real)) {
@@ -50,6 +52,8 @@ export function decide(tool: string, effect: Effect, access: Access, cfg: Policy
   for (const w of access.writes.map(real)) {
     if (within(w, join(cwd, ".aiden"))) return ask(key, cfg, "aiden-config-write", "this changes Aiden's own project settings or skills");
   }
+  // 2b. Project extensions ask on first use and when changed. Full mode means no prompts, as everywhere else.
+  if (access.trust && !full && !cfg.remembered.has(access.trust.key)) return { action: "ask", rule: "untrusted-extension", reason: access.trust.reason };
   // 3. By effect.
   switch (effect) {
     case "read": return allow("read", "reads are allowed");

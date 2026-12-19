@@ -13,3 +13,7 @@ export { guardedGet, isBlockedAddress, htmlToText } from "./tools/fetch.ts";
 export { ShellManager, scrubEnv, capOutput } from "./tools/shell.ts";
 export { newId } from "./ids.ts";
 export * from "./atif.ts";
+export * from "./sessions.ts";
+export * from "./settings.ts";
+export * from "./skills.ts";
+export * from "./mcp.ts";

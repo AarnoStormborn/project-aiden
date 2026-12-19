@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+// UI tests check rendered state (spec 03 quality bars), against a fake RPC so each interaction's call is visible.
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { ApprovalCard, ChatPane, Composer, ToolRow } from "../src/renderer/Chat.tsx";
+import { DiffView } from "../src/renderer/SidePanel.tsx";
+import { Markdown, StreamingMarkdown } from "../src/renderer/Markdown.tsx";
+import { Store } from "../src/renderer/store.ts";
+import { parsePatch } from "../src/shared/diff.ts";
+import { fromRecords, type Rec } from "../src/shared/model.ts";
+
+afterEach(cleanup);
+const fakeRpc = () => { const calls: [string, any][] = []; const rpc: any = { calls, call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); return {}; }), onNotify() {}, onStatus() {} }; return rpc; };
+const rec = (seq: number, type: string, data: any, x?: any): Rec => ({ seq, type, ts: `2026-12-19T10:00:${String(seq).padStart(2, "0")}Z`, session_id: "s1", turn_id: "t1", data, ...(x ? { x } : {}) });
+
+describe("markdown rendering is safe", () => {
+  test("script tags, event handlers and javascript: links never become live elements", () => {
+    const { container } = render(<Markdown text={'<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">\n\n[click](javascript:alert(1)) and [ok](https://example.com)'} />);
+    expect(container.querySelector("script")).toBeNull(); expect(container.querySelector("img")).toBeNull();
+    const links = [...container.querySelectorAll("a")]; expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://example.com"]); expect(links[0]!.getAttribute("rel")).toContain("noopener");
+    expect(container.textContent).toContain("<script>alert(1)</script>"); // shown as text
+  });
+  test("headings, lists, code blocks and tables render as elements", () => {
+    const { container } = render(<Markdown text={"# T\n\n- a\n- b\n\n```ts\nlet x = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |"} />);
+    expect(container.querySelector("h1")?.textContent).toBe("T"); expect(container.querySelectorAll("li")).toHaveLength(2); expect(container.querySelector("pre code")?.textContent).toContain("let x = 1;"); expect(container.querySelectorAll("td")).toHaveLength(2);
+  });
+  test("while streaming, an unfinished fence is shown as plain text and the finished paragraph as markdown", () => {
+    const { container } = render(<StreamingMarkdown text={"Done **bold**.\n\n```ts\nlet x"} />);
+    expect(container.querySelector("strong")?.textContent).toBe("bold"); expect(container.querySelector("pre.pending")?.textContent).toContain("```ts"); expect(container.querySelector("pre code")).toBeNull();
+  });
+});
+
+describe("tool rows and approvals", () => {
+  const item: any = { kind: "tool", seq: 1, callId: "c1", name: "bash", args: { command: "npm test" }, summary: "npm test", status: "error", readOnly: false, durationMs: 2300, output: "a\nb\nc", error: "exit 1", exitCode: 1 };
+  test("a failed call says so, shows duration and line count, and expands to the command, error and output", () => {
+    render(<ToolRow t={item} />); expect(screen.getByLabelText("failed")).toBeTruthy(); expect(screen.getByText("2.3 s", { exact: false })).toBeTruthy(); expect(screen.getByText(/3 lines/)).toBeTruthy();
+    expect(screen.queryByText("exit 1")).toBeNull(); fireEvent.click(screen.getByRole("button", { expanded: false })); expect(screen.getByText("exit 1")).toBeTruthy(); expect(screen.getByText("npm test", { selector: "pre.args" })).toBeTruthy();
+  });
+  test("the approval card shows the command first and each button sends the matching decision", () => {
+    const rpc = fakeRpc(); const store = new Store(rpc);
+    const a = { sessionId: "s1", callId: "c9", tool: "bash", summary: "rm -rf build", rule: "x", reason: "full access is off", noCheckpoint: true, args: { command: "rm -rf build" } };
+    render(<ApprovalCard a={a} store={store} />);
+    expect(screen.getByText("rm -rf build", { selector: "pre.cmd" })).toBeTruthy(); expect(screen.getByText(/cannot be undone/)).toBeTruthy();
+    for (const [label, want] of [["Allow once", { decision: "allow", remember: "once" }], ["Allow for this session", { decision: "allow", remember: "session" }], ["Allow for this project", { decision: "allow", remember: "project" }], ["Deny", { decision: "deny", remember: "once" }]] as const) {
+      fireEvent.click(screen.getByText(label)); expect(rpc.calls.at(-1)).toEqual(["approval.respond", { sessionId: "s1", callId: "c9", ...want }]);
+    }
+  });
+  test("an edit approval shows removed and added lines", () => {
+    render(<ApprovalCard store={new Store(fakeRpc())} a={{ sessionId: "s", callId: "c", tool: "edit", summary: "a.py", rule: "r", reason: "r", noCheckpoint: false, args: { path: "a.py", old_text: "a - b", new_text: "a + b" } }} />);
+    expect(screen.getByText("- a - b")).toBeTruthy(); expect(screen.getByText("+ a + b")).toBeTruthy();
+  });
+});
+
+describe("composer", () => {
+  const st: any = { sessionId: "s1", cwd: "/p", model: "m", mode: "ask", busy: false, queue: [], pendingApprovals: 0, costUsd: 0, contextTokens: 0 };
+  test("Enter sends and clears at once; Shift+Enter does not send; empty text sends nothing", async () => {
+    const rpc = fakeRpc(); const store = new Store(rpc); render(<Composer store={store} sessionId="s1" state={st} />);
+    const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
+    fireEvent.keyDown(box, { key: "Enter" }); expect(rpc.calls).toEqual([]);
+    fireEvent.change(box, { target: { value: "hi" } }); fireEvent.keyDown(box, { key: "Enter", shiftKey: true }); expect(rpc.calls).toEqual([]);
+    await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); }); expect(box.value).toBe(""); expect(rpc.calls).toEqual([["turn.start", { sessionId: "s1", input: "hi" }]]);
+  });
+  test("while busy the button queues, steer and stop appear, and /mode switches mode without starting a turn", async () => {
+    const rpc = fakeRpc(); const store = new Store(rpc); render(<Composer store={store} sessionId="s1" state={{ ...st, busy: true, queue: ["next one"] }} />);
+    expect(screen.getByText("Queue")).toBeTruthy(); expect(screen.getByText("Steer")).toBeTruthy(); expect(screen.getByText("Stop")).toBeTruthy(); expect(screen.getByTestId("queued").textContent).toContain("next one");
+    cleanup(); render(<Composer store={store} sessionId="s1" state={st} />); const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "/mode full" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+    expect(rpc.calls).toEqual([["session.setMode", { sessionId: "s1", mode: "full" }]]);
+    fireEvent.change(box, { target: { value: "/bogus" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); }); expect(store.state.errors[0]).toMatch(/Unknown command \/bogus/);
+  });
+});
+
+describe("chat pane", () => {
+  test("renders the turn from records: user message, collapsed-by-default work block for a finished turn, answer, footer", () => {
+    const rpc = fakeRpc(); const store = new Store(rpc);
+    const records = [rec(0, "session.start", { cwd: "/p" }), rec(1, "turn.start", { input: "do it" }), rec(2, "llm.start", { model: "m" }),
+      rec(3, "llm.end", { usage: { input: 100, output: 20, cacheRead: 300 }, cost: { total: 0.01 } }, { content: [{ type: "text", text: "Reading." }] }),
+      rec(4, "tool.start", { callId: "c", name: "read", args: { path: "a.txt" }, readOnly: true }), rec(5, "tool.end", { callId: "c", durationMs: 4 }, { output: "hello" }),
+      rec(6, "llm.end", { usage: { input: 100, output: 20 }, cost: { total: 0.01 } }, { content: [{ type: "text", text: "All **done**." }] }), rec(7, "turn.end", { status: "done" })];
+    store.set({ currentId: "s1", hasKey: true, states: { s1: { sessionId: "s1", cwd: "/p", model: "m", mode: "ask", busy: false, queue: [], pendingApprovals: 0, costUsd: 0.02, contextTokens: 1000 } }, chats: { s1: fromRecords(records) } });
+    render(<ChatPane store={store} />);
+    expect(screen.getByTestId("user-message").textContent).toBe("do it"); expect(screen.getByTestId("answer").querySelector("strong")?.textContent).toBe("done");
+    expect(screen.getByText(/Worked · 1 tool call/)).toBeTruthy(); expect(screen.queryByTestId("tool-read")).toBeNull(); // collapsed
+    expect(within(screen.getByTestId("turn-footer")).getByText(/\$0\.02/)).toBeTruthy(); expect(screen.getByTestId("cwd").textContent).toBe("/p");
+    fireEvent.click(screen.getByText(/Worked · 1 tool call/)); expect(screen.getByTestId("tool-read")).toBeTruthy();
+  });
+  test("with no session selected it explains what to do; with no key it says so", () => {
+    const store = new Store(fakeRpc()); store.set({ hasKey: false }); render(<ChatPane store={store} />);
+    expect(screen.getByText(/Pick a session/)).toBeTruthy(); expect(screen.getByText(/No API key/)).toBeTruthy();
+  });
+});
+
+describe("diff view line comments", () => {
+  const file = parsePatch("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n def f():\n-    return 1\n+    return 2\n")[0]!;
+  test("a comment is added on the new line number and shown under it", () => {
+    const added: any[] = []; const { rerender } = render(<DiffView file={file} comments={[]} onAdd={(c) => added.push(c)} />);
+    fireEvent.click(screen.getByLabelText("Comment on line 2")); fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "why 2?" } }); fireEvent.click(screen.getByText("Add comment"));
+    expect(added).toEqual([{ path: "a.py", line: 2, text: "why 2?", quote: "    return 2" }]);
+    rerender(<DiffView file={file} comments={added} onAdd={() => {}} />); expect(screen.getByText(/why 2\?/)).toBeTruthy();
+  });
+  test("a removed line cannot be commented on (it has no new line number)", () => {
+    render(<DiffView file={file} comments={[]} onAdd={() => {}} />); expect(screen.queryAllByLabelText(/Comment on line/)).toHaveLength(2); // the context line and the added line
+  });
+});

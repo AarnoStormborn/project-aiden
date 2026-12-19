@@ -17,13 +17,39 @@ export const methods = {
   "turn.steer": { params: z.object({ sessionId: z.string(), input: z.string() }), result: z.null() },
   "turn.queue": { params: z.object({ sessionId: z.string(), input: z.string() }), result: z.null() },
   "turn.interrupt": { params: z.object({ sessionId: z.string() }), result: z.null() },
-  "trace.events": { params: z.object({ sessionId: z.string(), fromSeq: z.number().int().default(0), limit: z.number().int().optional() }), result: z.object({ events: z.array(envelope), nextSeq: z.number().int() }) },
-  "trace.search": { params: z.object({ query: z.string(), limit: z.number().int().default(50) }), result: z.unknown() },
+  "trace.events": { params: z.object({ sessionId: z.string(), fromSeq: z.number().int().default(0), limit: z.number().int().optional(), expand: z.boolean().default(false) }), result: z.object({ events: z.array(envelope), nextSeq: z.number().int() }) },
+  "trace.search": { params: z.object({ query: z.string().default(""), limit: z.number().int().default(100), errorsOnly: z.boolean().default(false), status: z.array(z.string()).optional(), project: z.string().optional() }), result: z.unknown() },
+  "trace.context": { params: z.object({ sessionId: z.string(), seq: z.number().int() }), result: z.unknown() },
   "trace.blob": { params: z.object({ hash: z.string() }), result: z.object({ base64: z.string() }) },
-  "trace.annotate": { params: z.object({ sessionId: z.string(), seq: z.number().int(), note: z.string() }), result: z.null() },
+  "trace.annotate": { params: z.object({ sessionId: z.string(), seq: z.number().int(), note: z.string().default(""), kind: z.enum(["thumbs-up", "thumbs-down", "note", "correction"]).default("note") }), result: z.null() },
+  // ---- added for the app (M3 to M5); additive to v1 ----
+  "hello": { params: z.object({}), result: z.object({ protocol: z.number().int(), platform: z.string(), hasKey: z.boolean(), defaults: z.object({ model: z.string(), mode: z.enum(["ask", "workspace", "full"]) }) }) },
+  "project.list": { params: z.object({}), result: z.object({ projects: z.array(z.object({ id: z.string(), cwd: z.string(), sessions: z.number().int() })) }) },
+  "session.setMode": { params: z.object({ sessionId: z.string(), mode: z.enum(["ask", "workspace", "full"]) }), result: z.null() },
+  "approval.pending": { params: z.object({ sessionId: z.string().optional() }), result: z.object({ requests: z.array(z.unknown()) }) },
+  "approval.respond": { params: z.object({ sessionId: z.string(), callId: z.string(), decision: z.enum(["allow", "deny"]), remember: z.enum(["once", "session", "project"]).default("once") }), result: z.null() },
+  "files.tree": { params: z.object({ cwd: z.string(), dir: z.string().default("") }), result: z.object({ entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.enum(["dir", "file"]), git: z.string().optional() })), isGit: z.boolean() }) },
+  "files.read": { params: z.object({ cwd: z.string(), path: z.string() }), result: z.object({ text: z.string().optional(), binary: z.boolean(), size: z.number().int(), truncated: z.boolean() }) },
+  "changes.session": { params: z.object({ sessionId: z.string() }), result: z.object({ files: z.array(z.object({ status: z.string(), path: z.string() })), noSnapshots: z.boolean() }) },
+  "changes.diff": { params: z.object({ sessionId: z.string(), path: z.string().optional() }), result: z.object({ patch: z.string() }) },
+  "changes.restore": { params: z.object({ sessionId: z.string(), path: z.string() }), result: z.object({ outcome: z.enum(["restored", "deleted"]) }) },
+  "comments.send": { params: z.object({ sessionId: z.string(), comments: z.array(z.object({ path: z.string(), line: z.number().int().positive(), text: z.string().min(1), quote: z.string().optional() })).min(1) }), result: z.null() },
+  "models.list": { params: z.object({}), result: z.object({ models: z.array(z.object({ id: z.string(), provider: z.string(), contextWindow: z.number().int().optional() })) }) },
+  // ---- extensions, settings and git (M5); additive ----
+  "extensions.list": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "extensions.trust": { params: z.object({ cwd: z.string(), server: z.string() }), result: z.unknown() },
+  "settings.get": { params: z.object({ cwd: z.string().optional() }), result: z.unknown() },
+  "settings.update": { params: z.object({ scope: z.enum(["global", "project"]), cwd: z.string().optional(), patch: z.record(z.string(), z.unknown()) }), result: z.unknown() },
+  "git.status": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "git.commit": { params: z.object({ cwd: z.string(), message: z.string().min(1), paths: z.array(z.string()).optional() }), result: z.unknown() },
+  "git.push": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "pr.list": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "pr.create": { params: z.object({ cwd: z.string(), title: z.string().min(1), body: z.string().default(""), draft: z.boolean().default(false) }), result: z.unknown() },
 } as const;
 
-/** Server-initiated request. The turn is paused until the client replies; it never times out silently. */
+/** Approval wait. Sent as the notification `approval.request` to every connected client and answered with `approval.respond`
+ * (a state, not a request that dies with a connection, so a client that reconnects still sees what is waiting). The turn stays
+ * paused until someone answers; it never times out silently. */
 export const approvalRequest = {
   method: "approval.request" as const,
   params: z.object({ sessionId: z.string(), callId: z.string(), tool: z.string(), summary: z.string(), diff: z.string().optional(), noCheckpoint: z.boolean().default(false) }),

@@ -1,6 +1,6 @@
 # Aiden v2: planning pack
 
-Planning only. No product code has been written. Researched December 2026.
+Design pack and status. M0 to M5 are built (see the [report](report/index.html) and [M3 to M5 log](report/log/2026-12-19-m3-m5.md)). Researched December 2026.
 
 **Start with the [design report](report/index.html)**, which is kept up to date and links the daily logs.
 

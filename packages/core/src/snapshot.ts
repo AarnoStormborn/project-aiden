@@ -1,7 +1,7 @@
 // Workspace snapshots in a shadow git repo (spec 02 §6): never touches the project's own .git or index.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export class Snapshotter {
   private gitDir: string;
@@ -41,5 +41,25 @@ export class Snapshotter {
   }
   readFile(tree: string, path: string): string | undefined {
     try { return execFileSync("git", ["--git-dir", this.gitDir, "show", `${tree}:${path}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }); } catch { return undefined; }
+  }
+
+  /** Unified diff between two trees, for one path or all. */
+  patch(a: string, b: string, path?: string): string {
+    try {
+      return execFileSync("git", ["--git-dir", this.gitDir, "diff", "--no-color", "--no-renames", "-U3", a, b, ...(path ? ["--", path] : [])], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    } catch { return ""; }
+  }
+  /** Put one file back as it was in `tree` (or delete it when it did not exist there). The caller snapshots first so a restore is itself undoable. */
+  restore(tree: string, path: string): "restored" | "deleted" {
+    if (path.startsWith("/") || path.split("/").includes("..")) throw new Error(`restore: path must stay inside the project: ${path}`);
+    const target = join(this.cwd, path);
+    const content = this.readBuffer(tree, path);
+    if (content === undefined) { rmSync(target, { force: true }); return "deleted"; }
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+    return "restored";
+  }
+  private readBuffer(tree: string, path: string): Buffer | undefined {
+    try { return execFileSync("git", ["--git-dir", this.gitDir, "show", `${tree}:${path}`], { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }); } catch { return undefined; }
   }
 }

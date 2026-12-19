@@ -1,0 +1,89 @@
+// App state: one external store read through useSyncExternalStore. All server state arrives as the same records the
+// trace stores; the store only folds them into the chat view model and tracks what is live.
+import { useSyncExternalStore } from "react";
+import { applyRecord, emptyChat, fromRecords, withPending, type Chat, type Rec } from "../shared/model.ts";
+import { RpcClient } from "./rpc.ts";
+
+export interface LiveState { sessionId: string; cwd: string; model: string; mode: "ask" | "workspace" | "full"; busy: boolean; queue: string[]; pendingApprovals: number; costUsd: number; contextTokens: number }
+export interface SessionRow { id: string; projectId: string; cwd: string; title: string; model?: string; source?: string; started: string; updated: string; turns: number; costUsd: number; errors: number; status: string; live: LiveState | null }
+export interface ApprovalReq { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; args?: any }
+export interface Project { id: string; cwd: string; sessions: number }
+export interface LiveText { text: string; thinking: string }
+export type View = "chat" | "traces" | "settings";
+
+export interface AppState {
+  connected: boolean; hasKey: boolean; defaults: { model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
+  projects: Project[]; sessions: SessionRow[]; currentId?: string; view: View;
+  chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
+  errors: string[]; panel: "changes" | "files" | "pr"; changesVersion: number;
+}
+const initial: AppState = { connected: false, hasKey: true, defaults: { model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
+
+export class Store {
+  state: AppState = initial; private subs = new Set<() => void>(); rpc: RpcClient;
+  private lastSeq = new Map<string, number>();
+  constructor(rpc: RpcClient) {
+    this.rpc = rpc;
+    rpc.onStatus = (c) => { this.set({ connected: c }); if (c) void this.sync(); };
+    rpc.onNotify = (m, p) => this.notify(m, p);
+  }
+  subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f); };
+  getState = () => this.state;
+  set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) { this.state = { ...this.state, ...(typeof patch === "function" ? patch(this.state) : patch) }; for (const f of this.subs) f(); }
+  error(msg: string) { this.set((s) => ({ errors: [...s.errors.slice(-4), msg] })); }
+  dismissError(i: number) { this.set((s) => ({ errors: s.errors.filter((_, j) => j !== i) })); }
+
+  /** Everything the server knows that the UI shows, re-read after (re)connecting. */
+  async sync() {
+    try {
+      const hello = await this.rpc.call("hello");
+      const [pl, sl, ap, ml] = await Promise.all([this.rpc.call("project.list"), this.rpc.call("session.list", {}), this.rpc.call("approval.pending", {}), this.rpc.call("models.list").catch(() => ({ models: [] }))]);
+      const states: Record<string, LiveState> = {}; for (const s of sl.sessions as SessionRow[]) if (s.live) states[s.id] = s.live;
+      this.set({ hasKey: hello.hasKey, defaults: hello.defaults, projects: pl.projects, sessions: sl.sessions, approvals: ap.requests, states, models: ml.models });
+      for (const id of Object.keys(this.state.chats)) await this.load(id, true);
+    } catch (e) { this.error((e as Error).message); }
+  }
+  /** A background refresh; a failure here (connection dropped) is picked up by the next sync, so it is not an error to show. */
+  refreshQuietly() { this.refreshSessions().catch(() => {}); }
+  async refreshSessions() { const sl = await this.rpc.call("session.list", {}); const pl = await this.rpc.call("project.list"); this.set({ sessions: sl.sessions, projects: pl.projects }); }
+
+  /** Load (or catch up) a session's records. From the last seq we hold, so a reconnect only fetches what was missed. */
+  async load(id: string, catchUp = false) {
+    const from = catchUp ? (this.lastSeq.get(id) ?? -1) + 1 : 0;
+    const r = await this.rpc.call("trace.events", { sessionId: id, fromSeq: from, expand: true });
+    let chat = catchUp && this.state.chats[id] ? this.state.chats[id]! : emptyChat();
+    chat = (r.events as Rec[]).reduce(applyRecord, chat);
+    if (r.events.length) this.lastSeq.set(id, r.events.at(-1).seq);
+    this.set((s) => ({ chats: { ...s.chats, [id]: chat }, live: { ...s.live, [id]: { text: "", thinking: "" } } }));
+  }
+  async open(id: string) {
+    this.set({ currentId: id, view: "chat" });
+    try { await this.rpc.call("session.resume", { sessionId: id }); await this.load(id); const g = await this.rpc.call("session.get", { sessionId: id }); this.set((s) => ({ states: { ...s.states, [id]: g.state } })); }
+    catch (e) { this.error((e as Error).message); }
+  }
+
+  notify(method: string, p: any) {
+    if (method === "event") {
+      const r = p as Rec; const id = r.session_id;
+      this.set((s) => {
+        const prev = s.chats[id] ?? emptyChat();
+        const chat = applyRecord(prev, r); if (chat !== prev) this.lastSeq.set(id, r.seq);
+        const live = r.type === "llm.end" || r.type === "turn.end" ? { ...s.live, [id]: { text: "", thinking: "" } } : s.live;
+        return { chats: { ...s.chats, [id]: chat }, live, changesVersion: r.type === "turn.end" || r.type === "file.change" ? s.changesVersion + 1 : s.changesVersion };
+      });
+      if (r.type === "turn.end" || r.type === "turn.start") this.refreshQuietly();
+    } else if (method === "delta") {
+      this.set((s) => { const cur = s.live[p.sessionId] ?? { text: "", thinking: "" }; return { live: { ...s.live, [p.sessionId]: p.kind === "text" ? { ...cur, text: cur.text + p.delta } : p.kind === "thinking" ? { ...cur, thinking: cur.thinking + p.delta } : cur } }; });
+    } else if (method === "state") this.set((s) => ({ states: { ...s.states, [p.sessionId]: p } }));
+    else if (method === "approval.request") { this.set((s) => ({ approvals: [...s.approvals.filter((a) => a.callId !== p.callId), p] })); (globalThis as any).aiden?.notify?.("Aiden needs your approval", p.summary); }
+    else if (method === "approval.resolved") this.set((s) => ({ approvals: s.approvals.filter((a) => a.callId !== p.callId) }));
+    else if (method === "session.created" || method === "session.deleted") this.refreshQuietly();
+    else if (method === "error") this.error(p.message);
+  }
+
+  chatOf(id?: string): Chat { return id ? withPending(this.state.chats[id] ?? emptyChat(), new Set(this.state.approvals.filter((a) => a.sessionId === id).map((a) => a.callId))) : emptyChat(); }
+}
+export function useStore<T>(store: Store, pick: (s: AppState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => pick(store.state));
+}
+void fromRecords;

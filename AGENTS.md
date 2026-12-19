@@ -31,7 +31,9 @@ pnpm install                  # node >= 24, pnpm 11
 pnpm -r test                  # vitest in every package; no network, must stay fast
 pnpm -w exec tsc -p packages/core/tsconfig.json       # typecheck one package (also cli, protocol, bench)
 pnpm aiden run "task"         # CLI with the key from .env (Haiku by default)
-pnpm bundle                   # dist/aiden/aiden.mjs for containers
+pnpm bundle                   # dist/aiden/aiden.mjs for containers (headless only; `serve` needs an installed checkout)
+pnpm aiden serve              # the core for the app or a browser; then `pnpm --filter @aiden/app build` once
+pnpm --filter @aiden/app desktop   # Electron shell (needs the Electron binary; see docs/v2/LATER.md)
 node bench/edit/run.ts        # edit corpus table; exits 1 if any edit lands in the wrong place
 AIDEN_LIVE=1 pnpm -r test     # also runs the one live test (needs API credit; Haiku only)
 ```
@@ -44,14 +46,17 @@ the product and are not tested. Their results are recorded in `docs/v2/report/lo
 ```
 packages/protocol   trace record + JSON-RPC schemas (zod). Frozen at v1; see below.
 packages/core       loop, tools, permissions, sandbox, trace store, replay, ATIF export (headless)
-packages/cli        `aiden run | sessions | trace | export`
+packages/cli        `aiden run | sessions | trace | export | serve`
+packages/server     JSON-RPC hub over a loopback WebSocket + static server (one core, many clients)
+packages/app        React renderer (Vite) and a thin Electron shell (src/main)
 bench/              edit corpus (bench/edit), Harbor adapter (bench/adapter), baseline script, bundler
 spikes/             S3 sandbox, S4 pi-ai transport
 conformance/        data carried over from v1
 docs/v2/            design pack, report, dated logs
 ```
 
-The desktop `app` arrives with M3.
+`aiden serve` prints one JSON line with the address and token; open it in a browser or let the Electron shell
+spawn it. The renderer is built with `pnpm --filter @aiden/app build` into `packages/app/dist/renderer`.
 
 ## Hard rules
 
