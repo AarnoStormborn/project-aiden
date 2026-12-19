@@ -100,18 +100,24 @@ export function ApprovalCard({ a, store }: { a: ApprovalReq; store: Store }) {
 export function ChatPane({ store }: { store: Store }): ReactNode {
   const id = useStore(store, (s) => s.currentId); const chats = useStore(store, (s) => s.chats); const approvals = useStore(store, (s) => s.approvals);
   const liveAll = useStore(store, (s) => s.live); const state = useStore(store, (s) => (id ? s.states[id] : undefined));
-  const end = useRef<HTMLDivElement>(null); const chat = store.chatOf(id); void chats;
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [chat.lastSeq, liveAll[id ?? ""]?.text, approvals.length]);
+  const box = useRef<HTMLDivElement>(null); const stick = useRef(true); const chat = store.chatOf(id); void chats;
+  const running = chat.turns.some((x) => x.status === "running");
+  // Follow the end of the conversation while it grows, unless the person has scrolled up to read: then leave them where they are.
+  useEffect(() => { stick.current = true; }, [id]);
+  useEffect(() => {
+    const e = box.current; if (!e) return; let raf = 0;
+    const tick = () => { if (stick.current) e.scrollTop = e.scrollHeight; if (running) raf = requestAnimationFrame(tick); };
+    tick(); return () => cancelAnimationFrame(raf);
+  }, [running, chat.lastSeq, approvals.length, id]);
   if (!id) return <NewSession store={store} />;
   const mine = approvals.filter((a) => a.sessionId === id);
   return (
     <div className="chat">
       <header className="chathead"><strong data-testid="cwd">{chat.cwd || state?.cwd}</strong><span className="spacer" /></header>
-      <div className="messages" data-testid="messages">
+      <div className="messages" data-testid="messages" ref={box} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         {chat.turns.length === 0 && <div className="hint">Ask a question or describe a task.</div>}
         {chat.turns.map((t) => <TurnView key={t.id} turn={t} store={store} sessionId={id} {...(t.status === "running" && liveAll[id] ? { live: liveAll[id] } : {})} />)}
         {mine.map((a) => <ApprovalCard key={a.callId} a={a} store={store} />)}
-        <div ref={end} />
       </div>
       <Composer store={store} sessionId={id} {...(state ? { state } : {})} />
     </div>

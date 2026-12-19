@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { base } from "./format.ts";
+import { Appearance } from "./Appearance.tsx";
 import { ProviderSection } from "./Providers.tsx";
 import { type Store, useStore } from "./store.ts";
 
 interface Ext { skills: { name: string; description: string; source: "global" | "project"; hash: string; disabled: boolean; trusted: boolean }[]; diagnostics: { dir: string; problem: string }[]; mcp: McpRow[]; notes: string[] }
 interface McpRow { name: string; source: "global" | "project"; command: string; args: string[]; disabled: boolean; disabledTools: string[]; trusted: boolean; state: string; error?: string; tools: { name: string; description: string; readOnly: boolean; enabled: boolean }[] }
 
-export function Settings({ store }: { store: Store }) {
+/** `part` splits the one page in two views: "settings" (provider, defaults, appearance, data) and "extras" (skills and MCP servers); "all" is both. */
+export function Settings({ store, part = "all" }: { store: Store; part?: "all" | "settings" | "extras" }) {
+  const showSettings = part !== "extras", showExtras = part !== "settings";
   const currentId = useStore(store, (s) => s.currentId);
   const defaults = useStore(store, (s) => s.defaults); const projects = useStore(store, (s) => s.projects); const connected = useStore(store, (s) => s.connected);
   const cwdOfCurrent = currentId ? store.state.states[currentId]?.cwd ?? store.chatOf(currentId).cwd : undefined;
@@ -24,21 +27,23 @@ export function Settings({ store }: { store: Store }) {
   const [nm, setNm] = useState(""), [cmd, setCmd] = useState(""), [args, setArgs] = useState("");
 
   return (
-    <div className="page settings" data-testid="settings">
-      <h2>Settings</h2>
-      <ProviderSection store={store} />
+    <div className="page settings" data-testid={part === "extras" ? "extras" : "settings"}>
+      <h2>{part === "extras" ? "Extras" : "Settings"}</h2>
+      {part === "extras" && <p className="meta">Skills and MCP servers extend what the agent can do. Pick a folder to see what applies there.</p>}
+      {showSettings && <><ProviderSection store={store} />
+      <Appearance />
       <section><h3>Defaults</h3>
         <label>Permission mode <select aria-label="Default mode" value={data?.global?.mode ?? defaults.mode} onChange={(e) => void update("global", { mode: e.target.value })}><option value="ask">Ask before changes</option><option value="workspace">Workspace (sandboxed)</option><option value="full">Full access</option></select></label>
-      </section>
-      <section><h3>Project</h3>
+      </section></>}
+      <section><h3>{part === "extras" ? "Folder" : "Project"}</h3>
         <label>Folder <select aria-label="Project" value={cwd ?? ""} onChange={(e) => setCwd(e.target.value || undefined)}><option value="">(none)</option>{projects.map((p) => <option key={p.id} value={p.cwd}>{base(p.cwd)}</option>)}</select></label>
-        {cwd && data && <>
+        {showSettings && cwd && data && <>
           <p className="meta">A project can only make things stricter than your global settings. Effective mode here: <strong>{eff?.mode ?? defaults.mode}</strong>.</p>
           <label>Project mode <select aria-label="Project mode" value={data.project?.mode ?? ""} onChange={(e) => void update("project", { mode: e.target.value || null })}><option value="">(use the global setting)</option><option value="ask">Ask before changes</option><option value="workspace">Workspace (sandboxed)</option><option value="full">Full access</option></select></label>
         </>}
-        {data?.notes?.length > 0 && <div className="notes" data-testid="settings-notes">{data.notes.map((n: string, i: number) => <div key={i} className="notice warn">{n}</div>)}</div>}
+        {showSettings && data?.notes?.length > 0 && <div className="notes" data-testid="settings-notes">{data.notes.map((n: string, i: number) => <div key={i} className="notice warn">{n}</div>)}</div>}
       </section>
-      {ext && <>
+      {showExtras && ext && <>
         <section><h3>Skills</h3>
           {ext.skills.length === 0 && <p className="meta">No skills found. Put a folder with a SKILL.md in <code>.agents/skills/</code> in a project, or in the skills folder of the data directory.</p>}
           {ext.skills.map((s) => (
@@ -67,7 +72,7 @@ export function Settings({ store }: { store: Store }) {
               <button disabled={!nm || !cmd || busy} onClick={async () => { await setServer(nm, { command: cmd, args: args.split(/\s+/).filter(Boolean) }); setNm(""); setCmd(""); setArgs(""); }}>Add</button></div>
           </details>
         </section></>}
-      <section><h3>Data</h3><p className="meta">Sessions, traces and settings live in <code>{data?.dataDir ?? "…"}</code>, outside any project.</p></section>
+      {showSettings && <section><h3>Data</h3><p className="meta">Sessions, traces and settings live in <code>{data?.dataDir ?? "…"}</code>, outside any project.</p></section>}
     </div>
   );
 }

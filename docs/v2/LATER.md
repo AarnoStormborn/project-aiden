@@ -60,3 +60,10 @@ Things found while building M0 to M2 that were deliberately not done. Each has t
 - Mode cannot change while a turn runs (the core refuses); the prototype allowed it.
 - Host is Local only; SSH and Container are disabled placeholders.
 - The effort menu scrolls when a model offers seven levels; not tuned.
+
+## Look and feel (added 20 December 2026)
+
+- Themes are per device only: no per-project theme, no import or export, no sync.
+- Light presets (Daylight, Frost) were not walked through every screen; check diffs, traces and approval cards in them.
+- Font sizes scale message and code text and the whole window (zoom); some fixed pixel sizes in the traces page do not follow the message size.
+- Streaming reveal re-lexes the text each frame; very long answers may need a cheaper incremental renderer.

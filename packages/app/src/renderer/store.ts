@@ -9,7 +9,7 @@ export interface SessionRow { id: string; projectId: string; cwd: string; title:
 export interface ApprovalReq { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; args?: any }
 export interface Project { id: string; cwd: string; sessions: number }
 export interface LiveText { text: string; thinking: string }
-export type View = "chat" | "traces" | "settings";
+export type View = "chat" | "traces" | "settings" | "extras";
 
 export interface AppState {
   connected: boolean; hasKey: boolean; defaults: { provider: string; model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];

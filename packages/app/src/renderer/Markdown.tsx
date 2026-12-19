@@ -1,6 +1,6 @@
 // Markdown to React elements, never to an HTML string: model output is untrusted, so nothing here can inject markup.
 // Links are shown only if they are http(s); raw HTML in the text is shown as text.
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { marked, splitStable, type Token } from "../shared/markdown.ts";
 
 const safeHref = (h: string) => /^https?:\/\//i.test(h) ? h : undefined;
@@ -41,12 +41,31 @@ function block(tokens: Token[], key = "b"): ReactNode {
   });
 }
 
-export function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return <div className="md">{block(marked.lexer(text) as Token[])}</div>;
+});
+
+/** Reveal `target` a few characters per frame instead of in the lumps the network delivers. The step grows with the backlog
+ *  (a tenth of it per frame), so a slow stream reads like typing and a burst catches up in about a fifth of a second, never
+ *  falling far behind. Starts from what is already there, so opening a session mid-stream does not replay it. */
+export function useSmoothText(target: string, enabled = true): string {
+  const [shown, setShown] = useState(target.length); const want = useRef(target); want.current = target;
+  useEffect(() => {
+    if (!enabled) return; let raf = 0;
+    const tick = () => {
+      setShown((n) => {
+        const len = want.current.length; if (n > len) return len; // the text was replaced by something shorter
+        if (n === len) return n; return Math.min(len, n + Math.max(1, Math.ceil((len - n) / 10)));
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
+  }, [enabled]);
+  return enabled ? target.slice(0, Math.min(shown, target.length)) : target;
 }
 
 /** Streaming text: committed blocks render as markdown, the unfinished last block as plain text (spec 03 §2). */
-export function StreamingMarkdown({ text }: { text: string }) {
-  const { stable, pending } = splitStable(text);
+export function StreamingMarkdown({ text, smooth = true }: { text: string; smooth?: boolean }) {
+  const { stable, pending } = splitStable(useSmoothText(text, smooth));
   return <div className="md streaming">{stable ? <Markdown text={stable} /> : null}{pending.trim() ? <pre className="pending">{pending}</pre> : null}</div>;
 }

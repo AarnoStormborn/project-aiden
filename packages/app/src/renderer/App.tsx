@@ -16,7 +16,8 @@ export function App({ store }: { store: Store }) {
         {errors.map((e, i) => <div key={i} className="banner err" role="alert">{e}<button className="link" onClick={() => store.dismissError(i)}>dismiss</button></div>)}
         {view === "chat" && <ChatPane store={store} />}
         {view === "traces" && <Traces store={store} />}
-        {view === "settings" && <Settings store={store} />}
+        {view === "settings" && <Settings store={store} part="settings" />}
+        {view === "extras" && <Settings store={store} part="extras" />}
       </main>
       {view === "chat" && currentId && <SidePanel store={store} />}
     </div>

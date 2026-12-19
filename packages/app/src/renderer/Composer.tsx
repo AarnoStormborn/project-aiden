@@ -286,7 +286,16 @@ export function Composer({ store, sessionId, state }: { store: Store; sessionId:
 }
 
 // ------------------------------------------------------------------------------------------------ before a session exists
+/** One is picked each time the screen opens. Short, plain, and about the work, not about the tool. */
+export const GREETINGS = [
+  "What should we work on?", "What are we building today?", "Where shall we start?", "What needs fixing?", "What's the next thing to ship?",
+  "Got a bug that needs a second pair of eyes?", "What are we making better?", "Point me at a problem.", "What's on your mind?", "What shall we untangle?",
+  "Ready when you are.", "What's the plan?",
+];
+export const pickGreeting = (rand: () => number = Math.random) => GREETINGS[Math.floor(rand() * GREETINGS.length)]!;
+
 export function NewSession({ store }: { store: Store }) {
+  const [greeting] = useState(() => pickGreeting());
   const defaults = useStore(store, (s) => s.defaults); const projects = useStore(store, (s) => s.projects); const draftCwd = useStore(store, (s) => s.draftCwd);
   const [cwd, setCwd] = useState<string | undefined>(draftCwd ?? projects[0]?.cwd); const touched = useRef(false);
   const [choice, setChoice] = useState<Choice>({ provider: defaults.provider, model: defaults.model, thinking: "off", mode: defaults.mode });
@@ -305,7 +314,7 @@ export function NewSession({ store }: { store: Store }) {
   };
   return (
     <div className="cx-new" data-testid="new-session">
-      <h2>What should we work on?</h2>
+      <h2>{greeting}</h2>
       <p className="meta">Pick a folder, then describe the task.</p>
       <ComposerView store={store} choice={choice} onChoice={onChoice} busy={false} queue={[]} onSend={onSend} focusKey={cwd ?? ""}
         folder={<FolderPicker store={store} cwd={cwd} onPick={(c) => { setCwd(c); store.set({ draftCwd: c }); }} />} cwd={cwd} hostLocked={false} />

@@ -86,7 +86,7 @@ describe("chat pane", () => {
   });
   test("with no session selected it shows the new-session screen: a greeting and the composer, and no turn is started", () => {
     const store = new Store(fakeRpc()); render(<ChatPane store={store} />);
-    expect(screen.getByText("What should we work on?")).toBeTruthy(); expect(screen.getByTestId("composer")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 })).toBeTruthy(); expect(screen.getByTestId("composer")).toBeTruthy();
   });
 });
 

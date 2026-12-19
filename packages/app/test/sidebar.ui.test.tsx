@@ -17,22 +17,21 @@ const mk = () => {
 
 describe("sidebar", () => {
   test("New session opens the new-session screen and clears the open session", () => {
-    const s = mk(); s.set({ currentId: "a" }); render(<Sidebar store={s} />); fireEvent.click(screen.getByText("New session"));
+    const s = mk(); s.set({ currentId: "a" }); render(<Sidebar store={s} />); fireEvent.click(screen.getByText("New"));
     expect(s.state).toMatchObject({ view: "chat", currentId: undefined });
   });
   test("search filters sessions by title or folder, says when nothing matches, and Escape clears it", () => {
     const s = mk(); render(<Sidebar store={s} />); expect(screen.getAllByTestId("session-row")).toHaveLength(3);
-    fireEvent.click(screen.getByText("Search sessions")); const box = screen.getByLabelText("Search sessions");
+    fireEvent.click(screen.getByText("Search")); const box = screen.getByLabelText("Search sessions");
     fireEvent.change(box, { target: { value: "css" } }); expect(screen.getAllByTestId("session-row").map((r) => r.textContent)).toEqual([expect.stringContaining("tidy css")]);
     fireEvent.change(box, { target: { value: "app" } }); expect(screen.getAllByTestId("session-row")).toHaveLength(2); // matched by folder name
     fireEvent.change(box, { target: { value: "zzz" } }); expect(screen.getByText(/No session matches/)).toBeTruthy();
     fireEvent.keyDown(box, { key: "Escape" }); expect(screen.queryByLabelText("Search sessions")).toBeNull(); expect(screen.getAllByTestId("session-row")).toHaveLength(3);
   });
-  test("Workspaces and Extras collapse and expand; Traces and Settings switch the view", () => {
+  test("Workspaces collapses and expands; Traces, Extras and Settings switch the view; navigation rows are short, with no repeated word", () => {
     const s = mk(); render(<Sidebar store={s} />);
     fireEvent.click(screen.getByText("Workspaces")); expect(screen.queryAllByTestId("session-row")).toHaveLength(0); fireEvent.click(screen.getByText("Workspaces")); expect(screen.getAllByTestId("session-row")).toHaveLength(3);
-    fireEvent.click(screen.getByText("Traces")); expect(s.state.view).toBe("traces"); fireEvent.click(screen.getByText("Settings")); expect(s.state.view).toBe("settings");
-    fireEvent.click(screen.getByText("Extras")); expect(screen.queryByText("Traces")).toBeNull();
+    fireEvent.click(screen.getByText("Traces")); expect(s.state.view).toBe("traces"); fireEvent.click(screen.getByText("Extras")); expect(s.state.view).toBe("extras"); fireEvent.click(screen.getByText("Settings")); expect(s.state.view).toBe("settings");
   });
 });
 
