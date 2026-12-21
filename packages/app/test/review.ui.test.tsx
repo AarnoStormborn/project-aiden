@@ -77,3 +77,23 @@ describe("paths are not commands", () => {
     expect(isCommand("/mode ask")).toBe(true); expect(isCommand("/stop")).toBe(true); expect(isCommand("/private/tmp/x/calc.py is wrong")).toBe(false); expect(isCommand("/tmp")).toBe(true);
   });
 });
+
+import { Settings } from "../src/renderer/Settings.tsx";
+describe("settings pages", () => {
+  const mk = () => { const rpc: any = { call: vi.fn(async (m: string) => (m === "providers.list" ? { providers: [{ id: "anthropic", name: "Anthropic", models: 1, source: "stored", hint: "_AAA" }] } : m === "models.list" ? { models: [{ id: "m", name: "M" }] } : m === "settings.get" ? { global: {}, effective: { mode: "workspace" }, notes: [], dataDir: "/d" } : {})), onNotify() {}, onStatus() {} }; const s = new Store(rpc); s.set({ connected: true }); return s; };
+  test("it opens on Providers and keys, and only that page is on screen", async () => {
+    render(<Settings store={mk()} part="settings" />); await screen.findByTestId("providers");
+    expect(screen.queryByTestId("appearance")).toBeNull(); expect(screen.queryByText("Where things are kept")).toBeTruthy(); expect(screen.getByText("Providers and keys", { selector: "h3" })).toBeTruthy();
+    expect(document.querySelector('.srail [aria-current="page"]')?.textContent).toMatch(/Providers and keys/);
+  });
+  test("each rail entry shows its own page and hides the others, and the choice is kept in the store", async () => {
+    const s = mk(); render(<Settings store={s} part="settings" />); await screen.findByTestId("providers");
+    fireEvent.click(screen.getByText("Appearance", { selector: ".srail span" })); expect(screen.getByTestId("appearance")).toBeTruthy(); expect(screen.queryByTestId("providers")).toBeNull(); expect(s.state.settingsPage).toBe("appearance");
+    fireEvent.click(screen.getByText("Permissions", { selector: ".srail span" })); await screen.findByLabelText("Default mode"); expect(screen.queryByTestId("appearance")).toBeNull();
+    fireEvent.click(screen.getByText("Data", { selector: ".srail span" })); expect(screen.getByText(/live in/)).toBeTruthy(); expect(screen.queryByLabelText("Default mode")).toBeNull();
+  });
+  test("the provider page is three cards: provider with its key state, the key with its actions, and the model", async () => {
+    render(<Settings store={mk()} part="settings" />); await screen.findByText("key saved", { selector: ".pill" });
+    expect(document.querySelectorAll(".scard")).toHaveLength(3); expect(screen.getByTestId("key-status").textContent).toMatch(/ends in _AAA/); expect(screen.getByText("Remove key")).toBeTruthy();
+  });
+});

@@ -237,3 +237,25 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .turn-row, .trow.turn { background: color-mix(in srgb, var(--text) 5%, transparent); font-weight: 600; } .trow.llm .bar { background: var(--accent); } .trow.tool .bar { background: var(--ok); }
 .settings .ap-row { grid-template-columns: 150px minmax(140px, 260px) 56px; } .settings .ap-row output, .settings .ap-row > span:last-child { text-align: right; }
 @media (min-width: 900px) { .tracebody { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+
+/* ---- settings: dedicated pages with a rail, cards, and room to breathe (review round 6) */
+.settings.withrail { display: grid; grid-template-columns: 210px minmax(0, 720px); column-gap: 48px; align-content: start; max-width: 1040px; }
+.settings.withrail > h2 { grid-column: 1 / -1; margin-bottom: 20px; }
+.srail { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
+.srail button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px; background: none; text-align: left; color: var(--muted); }
+.srail button span { font-size: 14px; color: var(--text); } .srail button small { font-size: 12px; color: var(--muted); }
+.srail button:hover:not(:disabled) { border: 0; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.srail button[aria-current="page"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.spage { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.spage > section, .spage > .prov { padding: 0; border: 0; margin: 0; }
+.shead h3 { font-size: 20px; margin: 0 0 4px; } .shead p { margin: 0 0 4px; max-width: 60ch; }
+.scard { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.scard + .scard { margin-top: 16px; } .prov { display: flex; flex-direction: column; gap: 4px; }
+.scard-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .scard-h h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.scard .wide { width: 100%; min-height: 38px; } .scard .hint { margin: 0; font-size: 12.5px; } .scard p.meta { margin: 0; }
+.keyrow { display: flex; gap: 10px; } .keyrow input { flex: 1; min-width: 0; min-height: 38px; } .keyrow button { min-height: 38px; padding: 0 18px; }
+.btnrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } .quiet-danger { color: var(--err); }
+.spage > section > h3 { font-size: 20px; margin: 0 0 12px; }
+.spage > section[data-testid="appearance"], .spage > section#defaults, .spage > section#project, .spage > section#data { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px 22px; }
+.spage .ap-grid { gap: 12px; } .spage .ap-fonts { gap: 10px; }
+@media (max-width: 900px) { .settings.withrail { grid-template-columns: minmax(0, 1fr); } .srail { position: static; flex-direction: row; flex-wrap: wrap; } .srail button small { display: none; } }

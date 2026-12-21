@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { base } from "./format.ts";
 import { Appearance } from "./Appearance.tsx";
 import { ProviderSection } from "./Providers.tsx";
-import { type Store, useStore } from "./store.ts";
+import { type SettingsPage, type Store, useStore } from "./store.ts";
+
+const PAGES: [SettingsPage, string, string][] = [["provider", "Providers and keys", "Where the model runs"], ["appearance", "Appearance", "Theme, fonts, sizes"], ["permissions", "Permissions", "Modes and projects"], ["data", "Data", "Where things are kept"]];
 
 interface Ext { skills: { name: string; description: string; source: "global" | "project"; hash: string; disabled: boolean; trusted: boolean }[]; diagnostics: { dir: string; problem: string }[]; mcp: McpRow[]; notes: string[] }
 interface McpRow { name: string; source: "global" | "project"; command: string; args: string[]; disabled: boolean; disabledTools: string[]; trusted: boolean; state: string; error?: string; tools: { name: string; description: string; readOnly: boolean; enabled: boolean }[] }
@@ -10,6 +12,7 @@ interface McpRow { name: string; source: "global" | "project"; command: string; 
 /** `part` splits the one page in two views: "settings" (provider, defaults, appearance, data) and "extras" (skills and MCP servers); "all" is both. */
 export function Settings({ store, part = "all" }: { store: Store; part?: "all" | "settings" | "extras" }) {
   const showSettings = part !== "extras", showExtras = part !== "settings";
+  const page = useStore(store, (s) => s.settingsPage); const pg = (id: SettingsPage) => part !== "settings" || page === id; // dedicated pages in Settings; the old single page elsewhere
   const currentId = useStore(store, (s) => s.currentId);
   const defaults = useStore(store, (s) => s.defaults); const projects = useStore(store, (s) => s.projects); const connected = useStore(store, (s) => s.connected);
   const cwdOfCurrent = currentId ? store.state.states[currentId]?.cwd ?? store.chatOf(currentId).cwd : undefined;
@@ -30,15 +33,16 @@ export function Settings({ store, part = "all" }: { store: Store; part?: "all" |
   const [nm, setNm] = useState(""), [cmd, setCmd] = useState(""), [args, setArgs] = useState("");
 
   return (
-    <div className="page settings" data-testid={part === "extras" ? "extras" : "settings"}>
+    <div className={`page settings ${part === "settings" ? "withrail" : ""}`} data-testid={part === "extras" ? "extras" : "settings"}>
       <h2>{part === "extras" ? "Extras" : "Settings"}</h2>
       {part === "extras" && <p className="meta">Skills and MCP servers extend what the agent can do.</p>}
-      {part === "settings" && <nav className="jump" aria-label="Sections">{[["provider", "Provider"], ["appearance", "Appearance"], ["defaults", "Defaults"], ["project", "Project"], ["data", "Data"]].map(([id, name]) => <button key={id} onClick={() => document.getElementById(id!)?.scrollIntoView({ block: "start", behavior: "smooth" })}>{name}</button>)}</nav>}
-      {showSettings && <><ProviderSection store={store} />
-      <Appearance />
-      <section id="defaults"><h3>Defaults</h3>
+      {part === "settings" && <nav className="srail" aria-label="Settings pages">{PAGES.map(([id, name, hint]) => <button key={id} aria-current={page === id ? "page" : undefined} onClick={() => store.set({ settingsPage: id })}><span>{name}</span><small>{hint}</small></button>)}</nav>}
+      <div className="spage">
+      {showSettings && <>{pg("provider") && <ProviderSection store={store} />}
+      {pg("appearance") && <Appearance />}
+      {pg("permissions") && <section id="defaults"><h3>Defaults</h3>
         <label>Permission mode <select aria-label="Default mode" value={data?.global?.mode ?? defaults.mode} onChange={(e) => void update("global", { mode: e.target.value })}><option value="ask">Ask before changes</option><option value="workspace">Workspace (sandboxed)</option><option value="full">Full access</option></select></label>
-      </section></>}
+      </section>}</>}
       {part === "extras" && (
         <section className="scope" data-testid="extras-scope"><div className="seg" role="group" aria-label="Scope">
           <button aria-pressed={scope === "global"} onClick={() => setScope("global")}>Global</button>
@@ -46,7 +50,7 @@ export function Settings({ store, part = "all" }: { store: Store; part?: "all" |
           {scope === "project" && <label className="scope-folder">Folder <select aria-label="Project" value={cwd ?? ""} onChange={(e) => setCwd(e.target.value || undefined)}><option value="">(choose a folder)</option>{projects.map((p) => <option key={p.id} value={p.cwd}>{base(p.cwd)}</option>)}</select></label>}
           <p className="meta">{scope === "global" ? "These apply in every project. Switch to This project to add extras for one folder only." : cwd ? `Shown with what the global extras add: ${base(cwd)} gets both. A project can add extras and switch them off, never loosen a global rule.` : "Choose a folder to see and change its extras."}</p>
         </section>)}
-      {part !== "extras" && <section id="project"><h3>Project</h3>
+      {part !== "extras" && pg("permissions") && <section id="project"><h3>Project</h3>
         <label>Folder <select aria-label="Project" value={cwd ?? ""} onChange={(e) => setCwd(e.target.value || undefined)}><option value="">(none)</option>{projects.map((p) => <option key={p.id} value={p.cwd}>{base(p.cwd)}</option>)}</select></label>
         {showSettings && cwd && data && <>
           <p className="meta">A project can only make things stricter than your global settings. Effective mode here: <strong>{eff?.mode ?? defaults.mode}</strong>.</p>
@@ -83,7 +87,8 @@ export function Settings({ store, part = "all" }: { store: Store; part?: "all" |
               <button disabled={!nm || !cmd || busy} onClick={async () => { await setServer(nm, { command: cmd, args: args.split(/\s+/).filter(Boolean) }); setNm(""); setCmd(""); setArgs(""); }}>Add</button></div>
           </details>
         </section></>}
-      {showSettings && <section id="data"><h3>Data</h3><p className="meta">Sessions, traces and settings live in <code>{data?.dataDir ?? "…"}</code>, outside any project.</p></section>}
+      {showSettings && pg("data") && <section id="data"><h3>Data</h3><p className="meta">Sessions, traces and settings live in <code>{data?.dataDir ?? "…"}</code>, outside any project.</p></section>}
+      </div>
     </div>
   );
 }

@@ -52,7 +52,7 @@ describe("appearance settings", () => {
   });
   test("Settings shows Appearance, and the Extras part shows skills and servers but not appearance", () => {
     const rpc: any = { call: async () => ({}), onNotify() {}, onStatus() {} }; const s = new Store(rpc);
-    const a = render(<Settings store={s} part="settings" />); expect(screen.getByTestId("appearance")).toBeTruthy(); a.unmount();
+    const a = render(<Settings store={s} part="settings" />); fireEvent.click(screen.getByText("Appearance")); expect(screen.getByTestId("appearance")).toBeTruthy(); a.unmount();
     render(<Settings store={s} part="extras" />); expect(screen.queryByTestId("appearance")).toBeNull(); expect(screen.getByTestId("extras")).toBeTruthy();
   });
 });

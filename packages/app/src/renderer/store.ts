@@ -10,6 +10,7 @@ export interface SessionRow { id: string; projectId: string; cwd: string; title:
 export interface ApprovalReq { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; args?: any }
 export interface Project { id: string; cwd: string; sessions: number }
 export interface LiveText { text: string; thinking: string }
+export type SettingsPage = "provider" | "appearance" | "permissions" | "data";
 export interface TracesState { q: string; openId?: string | undefined; group: GroupBy; sort: SortBy; errorsOnly: boolean; collapsed: string[] }
 const TRACES_KEY = "aiden.traces.v1";
 /** Grouping, sort and collapsed groups are preferences, so they outlive a reload; the query and the open trace do not. */
@@ -25,9 +26,9 @@ export interface AppState {
   projects: Project[]; sessions: SessionRow[]; currentId?: string | undefined; /** Folder chosen on the new-session screen. */ draftCwd?: string | undefined; view: View;
   chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
   errors: string[]; panel: "changes" | "files" | "pr"; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
-  /** The Traces page: kept here so leaving and coming back finds the same query, grouping and open trace. */ traces: TracesState; /** Sidebar shown (Cmd+B). */ sidebarOpen: boolean; /** Set by the Workspaces plus; the folder menu opens once and clears it. */ folderMenuWanted: boolean;
+  /** The Traces page: kept here so leaving and coming back finds the same query, grouping and open trace. */ traces: TracesState; /** Which Settings page is open. */ settingsPage: SettingsPage; /** Sidebar shown (Cmd+B). */ sidebarOpen: boolean; /** Set by the Workspaces plus; the folder menu opens once and clears it. */ folderMenuWanted: boolean;
 }
-const initial: AppState = { traces: { q: "", errorsOnly: false, ...loadTracesPrefs() }, sidebarOpen: true, folderMenuWanted: false, panelOpen: typeof innerWidth !== "number" || innerWidth >= 1000, connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
+const initial: AppState = { settingsPage: "provider", traces: { q: "", errorsOnly: false, ...loadTracesPrefs() }, sidebarOpen: true, folderMenuWanted: false, panelOpen: typeof innerWidth !== "number" || innerWidth >= 1000, connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
 
 export class Store {
   // Trace preferences are read again per store: a reload starts a new one.

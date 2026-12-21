@@ -14,3 +14,10 @@ Full write-up with the conversations: `docs/v2/report/design-review.html`.
 - Open: per-turn timeline axis, step selection and URL hash, export and copy ids, readable approval/file/notice cards, provider filter, scroll-spy, Traces landing after reload.
 - Scores (Vesper): Traces 4 to 8, Settings 6 to 8.
 
+
+## Settings as dedicated pages
+
+- Settings now has a left rail with four pages: Providers and keys, Appearance, Permissions (defaults and project), Data. One page shows at a time; the choice is kept while the app is open. The jump bar is gone.
+- Providers and keys is three cards: Provider (with the key state as a pill), API key (full-width field with Save, then Test and Remove on their own row), Model (filter, picker, default button). More space between cards and inside them.
+- Other pages sit in the same card style. Below 900px the rail becomes a row of buttons.
+- Open: the provider list is still a plain select (no search or master-detail list); scroll position is not kept per page.
