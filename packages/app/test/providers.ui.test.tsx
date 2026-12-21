@@ -45,7 +45,7 @@ describe("provider, key and model", () => {
     const { store, calls } = setup(); render(<ProviderSection store={store} />);
     await waitFor(() => screen.getByText("OpenAI — no key")); fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "openai" } });
     await waitFor(() => expect(calls).toContainEqual(["models.list", { provider: "openai" }])); await waitFor(() => screen.getByText(/GPT-4.1 \(gpt-4.1\)/));
-    expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe(""); expect((screen.getByText("Use as the default for new sessions") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe(""); expect((screen.getByText("Set as default for new sessions") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("key-status").textContent).toMatch(/No key yet/);
   });
   test("a pasted key is sent once, the box is cleared, and the page shows only its last four characters, never the key", async () => {
@@ -61,13 +61,13 @@ describe("provider, key and model", () => {
   test("Test reports a working key with the model used, and a rejected one with the provider's reason", async () => {
     let ok = true; const { store, calls } = setup({ "auth.test": (p) => (ok ? { ok: true, model: p.model } : { ok: false, model: p.model, error: "401 invalid x-api-key" }) });
     render(<ProviderSection store={store} />); await waitFor(() => expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("claude-haiku-5-5"));
-    fireEvent.click(screen.getByText("Test")); await waitFor(() => expect(screen.getByTestId("key-test").textContent).toBe("Works. Answered from claude-haiku-5-5."));
+    fireEvent.click(screen.getByText("Test (one tiny request)")); await waitFor(() => expect(screen.getByTestId("key-test").textContent).toBe("Works. Answered from claude-haiku-5-5."));
     expect(calls).toContainEqual(["auth.test", { provider: "anthropic", model: "claude-haiku-5-5" }]);
-    ok = false; fireEvent.click(screen.getByText("Test")); await waitFor(() => expect(screen.getByTestId("key-test").textContent).toBe("401 invalid x-api-key (model claude-haiku-5-5)"));
+    ok = false; fireEvent.click(screen.getByText("Test (one tiny request)")); await waitFor(() => expect(screen.getByTestId("key-test").textContent).toBe("401 invalid x-api-key (model claude-haiku-5-5)"));
   });
   test("Test is off when the provider has no key at all", async () => {
     const { store } = setup(); render(<ProviderSection store={store} />); await waitFor(() => screen.getByText("OpenAI — no key"));
-    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "openai" } }); await waitFor(() => expect((screen.getByText("Test") as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "openai" } }); await waitFor(() => expect((screen.getByText("Test (one tiny request)") as HTMLButtonElement).disabled).toBe(true));
   });
   test("a saved key can be removed, but a key from the environment cannot be removed from here", async () => {
     const { store, calls, state } = setup(); state.openai = { source: "stored", hint: "1234" };
@@ -80,7 +80,7 @@ describe("provider, key and model", () => {
     fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "openai" } }); await waitFor(() => screen.getByText(/GPT-4.1 \(gpt-4.1\)/));
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "gpt-4.1-mini" } });
     expect(screen.getByText(/no key for this provider yet/)).toBeTruthy(); // saving a default without a key is allowed, but the page says it will fail
-    fireEvent.click(screen.getByText("Use as the default for new sessions"));
+    fireEvent.click(screen.getByText("Set as default for new sessions"));
     await waitFor(() => expect(calls).toContainEqual(["settings.update", { scope: "global", patch: { provider: "openai", model: "gpt-4.1-mini" } }]));
     await waitFor(() => expect(calls.filter(([m]) => m === "hello").length).toBeGreaterThan(0)); // store.sync re-reads defaults
   });

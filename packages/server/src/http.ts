@@ -27,7 +27,7 @@ export async function startServer(o: ServerOptions): Promise<RunningServer> {
     if (!file.startsWith(normalize(root) + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end("not found"); return; }
     res.writeHead(200, {
       "Content-Type": MIME[extname(file)] ?? "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://${host}:${port()} ws://localhost:${port()}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+      "Content-Security-Policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://${host}:${port()} ws://localhost:${port()}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
     }).end(readFileSync(file));
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });

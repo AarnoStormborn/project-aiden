@@ -30,3 +30,10 @@ App tests 95 (look: 12 new; sidebar: 4), `tsc` clean. Electron with Haiku: strea
 ## Not done
 
 Light themes were checked only through tests and the swatches, not walked through every screen. Custom themes are per device, not per project or synced. No import or export of a theme.
+
+## Follow-up: new-folder sessions, layout audit, Extras scope
+
+- **Bug found by trying it:** a typed folder path was used as typed. `~/x` failed with "no such folder"; a missing folder could not be created; a *file* path was accepted as a session folder; `dir/` and `dir` made two projects. Now the core canonicalises (`~`, whitespace, trailing slash, `..`), refuses files and relative paths with plain messages, and the folder menu checks the path first (`project.check`) and offers **Create folder** for a missing one (`project.createFolder`, a button for the person, never a model tool). `packages/server/src/folders.ts`.
+- **Layout audit:** a script in Electron checked every view at 1320, 1000 and 780 px for sideways scrolling, off-screen or overlapping controls, squeezed or clipped text, targets under 22 px, tiny text, popovers off screen, and wrapped control rows. Fixed: the new-session glow made the page scroll sideways; small plus and link targets; settings labels and sliders not aligned; the chat header path wrapping (now shortened in the middle); the turn footer; a side panel that squeezed the chat to 240 px on narrow windows (now closed by default under 1000 px, with a Panel toggle in the chat header).
+- **Extras scope:** opens on **Global** (no folder involved; `extensions.list` without a folder returns only global skills and servers). **This project** adds a folder picker and shows project and global extras together; edits go to the scope shown, and a global server is read-only inside a project view.
+- Tests: app 103, server 69.

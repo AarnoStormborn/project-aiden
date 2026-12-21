@@ -45,17 +45,17 @@ export function ProviderSection({ store }: { store: Store }) {
   const isDefault = sel === defaults.provider && model === defaults.model;
 
   return (
-    <section data-testid="providers"><h3>Provider, key and model</h3>
+    <section id="provider" data-testid="providers"><h3>Provider, key and model</h3>
       <label>Provider <select aria-label="Provider" value={sel} onChange={(e) => setSel(e.target.value)}>
         {!providers.some((p) => p.id === sel) && <option value={sel}>{sel}</option>}
-        {providers.map((p) => <option key={p.id} value={p.id}>{p.name} — {SOURCE[p.source]}</option>)}
+        {[...providers].sort((a, b) => Number(b.source !== "none") - Number(a.source !== "none")).map((p) => <option key={p.id} value={p.id}>{p.name} — {SOURCE[p.source]}</option>)}
       </select></label>
       {cur?.source === "stored" && <p className="meta" data-testid="key-status">A key is saved{cur.hint ? <> (ends in <code>{cur.hint}</code>)</> : null}. It is kept on this computer, readable only by your user account, and is never shown again.</p>}
       {cur?.source === "env" && <p className="meta" data-testid="key-status">This provider's key comes from an environment variable that was set when Aiden started. A key saved here would be used instead.</p>}
       {cur?.source === "none" && <p className="meta" data-testid="key-status">No key yet. Paste one below; it is used for this provider only.</p>}
       <div className="row"><input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="Paste an API key" aria-label="API key" />
         <button className="primary" disabled={!key.trim() || busy} onClick={() => void save()}>Save key</button>
-        <button disabled={busy || cur?.source === "none"} onClick={() => void check()} title="Sends one tiny request (a few tokens) to check the key and model">Test</button>
+        <button disabled={busy || cur?.source === "none"} onClick={() => void check()} title="Sends one tiny request (a few tokens) to check the key and model">Test (one tiny request)</button>
         {cur?.source === "stored" && <button disabled={busy} onClick={() => void remove()}>Remove key</button>}</div>
       {test && <div className={`notice ${test.ok ? "ok" : "warn"}`} role="status" data-testid="key-test">{test.text}</div>}
       {models.length > 30 && <label>Filter models <input aria-label="Filter models" placeholder="Type to narrow the list" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>}
@@ -63,7 +63,7 @@ export function ProviderSection({ store }: { store: Store }) {
         {!model && <option value="">Choose a model…</option>}
         {shown.map((m) => <option key={m.id} value={m.id}>{label(m)}</option>)}
       </select></label>
-      <div className="row"><button className="primary" disabled={!model || isDefault || busy} onClick={() => void makeDefault()}>{isDefault ? "This is the default" : "Use as the default for new sessions"}</button>
+      <div className="row"><button className="primary" disabled={!model || isDefault || busy} onClick={() => void makeDefault()}>{isDefault ? "Default for new sessions" : "Set as default for new sessions"}</button>
         {model && cur?.source === "none" && <span className="meta">There is no key for this provider yet, so sessions using it will fail until you add one.</span>}</div>
       <p className="meta">Prices are dollars per million input and output tokens, from the model catalog. Existing sessions keep the model they started with.</p>
     </section>

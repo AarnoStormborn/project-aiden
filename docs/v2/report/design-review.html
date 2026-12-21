@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aiden design and function review: Vesper and Rook</title>
+<style>
+:root { --bg:#0c0d14; --panel:#141624; --line:#262a40; --text:#e9eaf6; --muted:#9a9db8; --accent:#8b7cff; --soft:#8b7cff22; --ok:#6fd49a; --warn:#e8b45c; --err:#ef7a85; --v:#e58bd0; --r:#6fb8e8; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 "Inter","Instrument Sans",system-ui,sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 56px 24px 96px; }
+h1 { font-family:"Instrument Serif",Georgia,serif; font-weight:400; font-size:48px; line-height:1.05; margin:0 0 12px; letter-spacing:-.01em; }
+h2 { font-family:"Instrument Serif",Georgia,serif; font-weight:400; font-size:30px; margin:56px 0 8px; padding-top:24px; border-top:1px solid var(--line); }
+h3 { font-size:15px; margin:24px 0 6px; }
+p, li { color:#d4d6ea; } .meta { color:var(--muted); font-size:14px; }
+code { background:var(--panel); padding:1px 6px; border-radius:5px; font-size:13px; }
+.lede { font-size:19px; color:#d4d6ea; max-width:62ch; }
+.cast { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:28px 0; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+.card b { display:block; margin-bottom:4px; }
+.v { border-left:3px solid var(--v); } .r { border-left:3px solid var(--r); }
+.chat { display:flex; flex-direction:column; gap:14px; margin:16px 0; }
+.msg { max-width: 92%; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 18px; }
+.msg.v { border-left:3px solid var(--v); align-self:flex-start; } .msg.r { border-left:3px solid var(--r); align-self:flex-end; }
+.msg .who { font-size:12.5px; font-weight:700; letter-spacing:.02em; margin-bottom:6px; } .msg.v .who { color:var(--v); } .msg.r .who { color:var(--r); }
+.msg p { margin:0 0 8px; } .msg ul { margin:4px 0 8px; padding-left:20px; }
+table { width:100%; border-collapse:collapse; font-size:14.5px; margin:14px 0; }
+th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--muted); font-weight:600; }
+.tag { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; background:var(--soft); color:var(--accent); } .tag.ok { background:#6fd49a22; color:var(--ok); } .tag.open { background:#e8b45c22; color:var(--warn); }
+.score { display:flex; gap:20px; margin:16px 0; } .score div { flex:1; text-align:center; padding:18px; border-radius:14px; background:var(--panel); border:1px solid var(--line); } .score strong { font-family:"Instrument Serif",serif; font-size:44px; font-weight:400; display:block; line-height:1; }
+.mark { display:inline-flex; align-items:center; gap:8px; font-family:"Instrument Serif",serif; font-size:26px; padding:10px 16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; } .mark svg { width:18px; height:18px; color:var(--accent); }
+.note { background:#e8b45c14; border:1px solid #e8b45c44; border-radius:12px; padding:12px 16px; margin:16px 0; color:#e9d9b8; }
+@media (max-width:640px){ .cast,.score{grid-template-columns:1fr;flex-direction:column} .msg{max-width:100%} h1{font-size:36px} }
+</style>
+</head>
+<body>
+<main>
+<p class="meta">Aiden v2 · design and function review · 2026-12-21 · status: findings decided, changes built, tests green</p>
+<h1>Two reviewers, one app</h1>
+<p class="lede">You said the “Aiden” label felt too simple, and that the Workspaces “+” did nothing. We gave the app to two sub-agents with opposite tastes, let them test it in a browser, argue, and re-test what we built. This page keeps their words, trimmed for length, and what we did about them.</p>
+
+<div class="cast">
+  <div class="card v"><b>Vesper, the diva</b>Colour, type, spacing, motion, how it feels. Every complaint comes with a value or a layout move. Calls everyone “darling”.</div>
+  <div class="card r"><b>Rook, the nerd</b>Lives in terminals. Knows the small habits of other coding agents: Esc to stop, Up to recall, slash menus, diffs, permission cards. Terse and precise. Separates “I saw it” from “from memory”.</div>
+</div>
+<p class="meta">Both used the running app in their own browser tab on a seeded git project, with the cheap Haiku model and a few real messages. They did not edit files. The numbers and quotes below come from their reports.</p>
+
+<h2>1. Your two complaints</h2>
+<h3>“Aiden” is too plain</h3>
+<div class="chat">
+  <div class="msg v"><div class="who">VESPER</div><p>It is 13px bold Instrument Sans, the same weight as the “Settings” heading, next to a green dot. It reads as a window title, not a brand. The serif greeting is the best thing on screen, and the brand should borrow it. Lowercase “aiden” in the display serif, 20px, weight 500, with a 14–16px rounded-square mark that has a notch cut from the top-right corner, like a cursor or an open bracket.</p></div>
+  <div class="msg r"><div class="who">ROOK</div><p>You are right, but a bigger wordmark is not the fix. The area should do work: the dot becomes a real connection indicator, a collapse toggle, a click that goes somewhere. Every pixel above the session list pushes my sessions down. Keep it one row.</p></div>
+  <div class="msg v"><div class="who">VESPER</div><p>My 56px header is withdrawn, darling. A 28–40px row is enough room for taste. The dot must be real telemetry, since decoration that looks like information is a lie. I will not give up the mark.</p></div>
+</div>
+<p><b>Built:</b></p>
+<div class="mark"><svg viewBox="0 0 16 16"><path d="M3 1.5h6.2L14.5 6.8V13a1.5 1.5 0 01-1.5 1.5H3A1.5 1.5 0 011.5 13V3A1.5 1.5 0 013 1.5z" fill="currentColor"/></svg>aiden</div>
+<p>One 40px row: the notched mark and lowercase serif wordmark (a button to a new session), an 8px status dot (green with a soft ring when connected, a pulsing hollow red ring when not, with the state in its label and tooltip), and a hide-sidebar button. <code>Ctrl/Cmd+B</code> toggles it and a small ☰ button brings it back. Vesper’s verdict after testing: “one row, it has taste, and it costs Rook nothing”. Her two nits (the notch is faint at this size, the dot sits slightly high) are logged below.</p>
+
+<h3>The Workspaces “+” “is not working”</h3>
+<div class="chat">
+  <div class="msg r"><div class="who">ROOK</div><p>Confirmed. It only opens the New screen. If you were already there, it is indistinguishable from “New”. It should open the folder menu with the path input focused, and a chosen folder should join the sidebar even with zero sessions. The per-folder “+” should start a session bound to that folder.</p></div>
+  <div class="msg v"><div class="who">VESPER</div><p>It is not broken, it is mute. A button that works but shows nothing is a bug in the design language. The folder row must appear at once with a quiet “No sessions yet”, so the click visibly did something. And no hover-only reveals: the per-folder “+” stays faintly visible and lights up on hover or focus.</p></div>
+</div>
+<p><b>Built:</b> the header “+” is now “Add a workspace”: it opens the new-session screen with the folder menu already open and the path field focused (it opens once, not on every visit). A folder you pick shows in the sidebar immediately with “No sessions yet”. The per-folder “+” is always visible at 60% and has a “New session in …” tooltip. Rook’s round-3 check: PASS, apart from focus, which we then fixed (see section 5).</p>
+
+<h2>2. What each reviewer found</h2>
+<h3>Rook: bugs and gaps (checked in the app)</h3>
+<table>
+<tr><th>Finding</th><th>Verdict</th></tr>
+<tr><td>Ask mode ran a bash command without asking, and the row only said “allowed by rule”.</td><td>I read the permission code. Ask asks before <em>file edits</em>; sandboxed commands run in every mode except full. Rook downgraded it himself: the policy is sound and the <em>menu copy was wrong</em>. <span class="tag ok">fixed: copy and rule name</span></td></tr>
+<tr><td>Stop silently discarded a queued message; Esc did nothing.</td><td>Stop drops the queue by design (it is documented in the core). <span class="tag ok">fixed: Esc stops, queued text returns to the box</span></td></tr>
+<tr><td>“Unknown command /foo” banner followed you across screens; the typed text was lost.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td>“/” showed no command list. Up-arrow, Cmd+K, Cmd+N did nothing.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td>A font was blocked by the content security policy.</td><td><span class="tag ok">fixed: <code>font-src 'self' data:</code></span></td></tr>
+<tr><td>Reload showed an empty transcript and “Ask a question…” for about 3 seconds.</td><td><span class="tag ok">fixed: “Loading the conversation…”</span></td></tr>
+<tr><td>No copy buttons; emoji thumbs; changed-file row not clickable; no session rename/pin/fork/delete.</td><td>Copy buttons and line-icon thumbs <span class="tag ok">fixed</span>. Diff view and session menu <span class="tag open">open</span>.</td></tr>
+</table>
+
+<h3>Vesper: look and feel (checked in the app)</h3>
+<table>
+<tr><th>Finding</th><th>Verdict</th></tr>
+<tr><td>Brand reads as a window title.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td>Turn footer is one run of grey numbers; the “Learn from this” label is faint.</td><td>Separators added <span class="tag ok">fixed</span>. Label contrast <span class="tag open">open</span>.</td></tr>
+<tr><td>Session titles truncated with no tooltip.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td>Settings is one long column; Extras feels flat; folder path truncates hard in the menu.</td><td><span class="tag open">open</span> (Rook: a settings side rail is premature until settings grow).</td></tr>
+<tr><td>Theme change looks slow; mode menu clips at the bottom.</td><td>Rook measured the popovers down to 380px of height and could not reproduce the clipping. Transition <span class="tag open">open, low priority</span>.</td></tr>
+<tr><td>She could not open the Host menu.</td><td>Rook confirmed it opens. SSH and Container are greyed “Not built yet”, which can read as broken. <span class="tag open">open: wording</span></td></tr>
+</table>
+
+<h2>3. The argument</h2>
+<div class="chat">
+  <div class="msg v"><div class="who">VESPER</div><p>The Allow once / Always / Deny prompt is a trust failure, not polish. I rank it above anything I proposed. Rook’s information is better than mine there, and I say so openly.</p></div>
+  <div class="msg r"><div class="who">ROOK</div><p>Nothing important behind hover-only reveals, because keyboard users cannot see what hover shows. And the 240ms ring pulse needs a <code>prefers-reduced-motion</code> guard. The trace ribbon is a good idea, since the trace data exists, but it is a second live view of the same turn and must stay in sync with streaming, interrupt and reload. Fix reload first.</p></div>
+  <div class="msg v"><div class="who">VESPER</div><p>The ribbon waits until the top ten is done. I will wait, darling, but not forever.</p></div>
+</div>
+<p>Where they split: clicking the brand. Vesper wanted a menu (version, data folder, shortcuts), Rook wanted it to go to New. <b>Decision:</b> go to New. A menu can come back when it has more than links to hold.</p>
+<p class="note"><b>Decision for you:</b> Ask mode today asks for file edits only. If you want it to ask before <em>every command</em> too, as the old label promised, that is a small change in <code>packages/core/src/permissions.ts</code>. I only corrected the words, because the sandbox is the real boundary and prompting on every sandboxed command would be noisy.</p>
+
+<h2>4. The joint top ten they signed</h2>
+<table>
+<tr><th>#</th><th>Item</th><th>State</th></tr>
+<tr><td>1</td><td>Ask copy fixed; rule named on every tool row</td><td><span class="tag ok">done</span> (“allowed by rule: runs inside the sandbox”)</td></tr>
+<tr><td>2</td><td>Inline Allow once / Always / Deny card</td><td><span class="tag">exists</span> (approval card with once, session, project, deny); visual rework <span class="tag open">open</span></td></tr>
+<tr><td>3</td><td>Esc and Stop keep queued input</td><td><span class="tag ok">done</span>, unit-tested; not yet seen on a slow turn (see below)</td></tr>
+<tr><td>4</td><td>Workspaces “+” opens the folder menu; empty folder row</td><td><span class="tag ok">done</span></td></tr>
+<tr><td>5</td><td>Header: mark, real status dot, collapse</td><td><span class="tag ok">done</span></td></tr>
+<tr><td>6</td><td>Reload shows a loading state; pending state on first send</td><td>Loading <span class="tag ok">done</span>; landing on the last session and first-send pending state <span class="tag open">open</span></td></tr>
+<tr><td>7</td><td>Slash menu; stale banner; CSP font</td><td><span class="tag ok">done</span></td></tr>
+<tr><td>8</td><td>Cmd+K, Cmd+N, Cmd+B, Esc, Up-arrow history</td><td><span class="tag ok">done</span> (Cmd+. not added)</td></tr>
+<tr><td>9</td><td>Clickable diff with per-hunk revert</td><td><span class="tag open">open</span> (read-only diff first, revert second)</td></tr>
+<tr><td>10</td><td>Session menu (rename, pin, delete); copy buttons</td><td>Copy buttons <span class="tag ok">done</span>; session menu <span class="tag open">open</span> (needs server calls)</td></tr>
+</table>
+<p>Both agreed these are premature: desktop notifications (needs a permission flow), fork (needs a data model), per-hunk revert before the diff is read-only and solid, a Settings side rail, and the trace ribbon.</p>
+
+<h2>5. Round three: they re-tested the build</h2>
+<div class="score">
+  <div><strong>6.5</strong><span class="meta">Vesper, look and feel, before</span></div>
+  <div><strong>8.0</strong><span class="meta">Vesper, after</span></div>
+</div>
+<h3>Rook’s scorecard (real keystrokes)</h3>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>Cmd+K, Cmd+N, Cmd+B</td><td>PASS</td></tr>
+<tr><td>Slash menu in a session; Tab completes; Esc clears</td><td>PASS</td></tr>
+<tr><td>Unknown command keeps your text; banner clears on navigation</td><td>PASS</td></tr>
+<tr><td>Up/Down recall, including messages from before a reload</td><td>PASS</td></tr>
+<tr><td>Workspaces “+”, folder without sessions shows at once</td><td>PASS</td></tr>
+<tr><td>Ask copy; rule name; copy buttons on command and output</td><td>PASS</td></tr>
+<tr><td>No console CSP errors; loading text on reload</td><td>PASS</td></tr>
+<tr><td>Esc stops a turn and queued messages return</td><td><b>Not verified in the app.</b> The turn finished in 1.2s before Esc landed. Covered by a unit test only.</td></tr>
+</table>
+<h3>What round three found, and what we did</h3>
+<table>
+<tr><th>Finding</th><th>Action</th></tr>
+<tr><td>The folder menu did not focus its path field, so a typed path went into the composer and was treated as a command.</td><td><span class="tag ok">fixed</span>: the field is focused on open, and a message that starts with a path (<code>/tmp/x/y is wrong</code>) is a message, not a command.</td></tr>
+<tr><td>The new-session subtitle said “Pick a folder” with a folder chosen.</td><td><span class="tag ok">fixed</span>: “In api-service. Describe the task.”</td></tr>
+<tr><td>Slash menu columns not aligned.</td><td><span class="tag ok">fixed</span>: command, description, hint columns.</td></tr>
+<tr><td>Session footer cost ($0.0004) differs from the sidebar ($0.0010); raw model id flashes on a fresh load.</td><td><span class="tag open">open</span>. Not fixed here.</td></tr>
+<tr><td>Notch in the mark is faint; dot sits slightly high; path in the folder menu clips; mode shows as a bare dot at narrow widths; slash menu not offered on the new-session screen.</td><td><span class="tag open">open</span> (Vesper’s list, with CSS suggestions).</td></tr>
+</table>
+
+<h2>6. What they would build next</h2>
+<p><b>Rook, by value over effort:</b> a real diff view; inline permission cards showing the exact command and rule; @-file mentions; a session menu (rename, pin, fork, delete with undo); a notification when a turn ends while the window is unfocused. All from memory of other tools, not checked against their current behaviour.</p>
+<p><b>Vesper’s signature move, parked:</b> a 2px “living trace ribbon” along the top of the main pane, one segment per step (thinking muted, tool calls accent, errors red, the running step shimmering), clickable to jump to that step, settling into a small sparkline beside the session in the sidebar. Aiden’s identity is its traces, and no other agent app shows its own trace as the interface.</p>
+
+
+<h2>8. Second pass: Settings, Traces and grouping</h2>
+<p class="meta">You asked for the other pages to be cleaned up and for traces to be grouped by project and session. Same two reviewers, two more rounds.</p>
+<h3>Round 4: the audit</h3>
+<div class="chat">
+  <div class="msg v"><div class="who">VESPER</div><p>The Traces list is cramped columns of wrapped text: “api-/service”, “claude-haiku-5-5” and “8 min ago” each break over two lines, and every task title is bold, so nothing is primary. Status is plain grey text. Make the rows one line, make titles medium weight and the rest muted, turn status into pills and errors into a red count. The timeline is a 9-minute axis, so a 15-second step is a sliver. The inspector toolbar runs off the right edge.</p></div>
+  <div class="msg r"><div class="who">ROOK</div><p>Traces forgets everything when you go to Settings and back: the query, the open trace, the selection. Search has no highlighting and the snippet is a jumble. Rows have no focus outline and no arrow keys. The trace header said “9 m 24 s”, then “19 m 16 s” for the same trace, because my thumbs-up added a later record. The timeline is a fixed 560px, so in a 700px window the inspector is below the fold. And the Settings “Test” button makes a real model call without saying so. There is no export and no copy of an id.</p></div>
+  <div class="msg v"><div class="who">VESPER</div><p>(on Settings) A left rail is premature at five sections; Rook wins that one. Add a sticky jump bar instead. Slider values sit 150px away from their sliders. The preview line is too small: make it a real mini conversation.</p></div>
+  <div class="msg r"><div class="who">ROOK</div><p>(on grouping) Group by project, then sessions. Group headers show sessions, turns, cost, errors and last updated; with a search, counts show hits, and groups with no hit disappear. Collapse state persists. Arrow keys move between headers and rows. Make the rows dense, Vesper: a prettier list is no use if I cannot arrow through it.</p></div>
+</div>
+<h3>What we built</h3>
+<table>
+<tr><th>Area</th><th>Change</th></tr>
+<tr><td>Grouping</td><td>Group by <b>Project</b> (default), <b>Day</b> (Today, Yesterday, This week, Older) or <b>None</b>; sort by newest, cost, errors or turns. Each header is a sticky 40px band with the folder name, a shortened path, and sessions · turns · cost · errors · last updated. Click, Enter or Left/Right collapse it. A search opens every group that has a hit.</td></tr>
+<tr><td>List rows</td><td>One 36px line: medium-weight title, muted cells, short model names (“haiku-5-5”), right-aligned numbers, status and error pills, a visible focus ring, and an “Open in chat” button on every row.</td></tr>
+<tr><td>Memory</td><td>The query, open trace, grouping, sort and collapsed groups are kept when you leave the page. Grouping, sort and collapsed groups also survive a reload; the query and open trace do not.</td></tr>
+<tr><td>Search</td><td>Matched text is highlighted; Down from the search box enters the list; “/” focuses search.</td></tr>
+<tr><td>Trace view</td><td>Header says “23.6 s active · 19 m 16 s elapsed”, with a tooltip. The timeline fills the window height. Bars have a 3px minimum and are coloured by kind. Inspector wraps its toolbar and docks beside the timeline from 900px up. Emoji replaced by icons.</td></tr>
+<tr><td>Settings</td><td>Sticky jump bar (Provider, Appearance, Defaults, Project, Data). Providers with a key are listed first. “Test (one tiny request)”, “Set as default for new sessions”. Appearance has a mini-conversation preview and a “Customise colours” button.</td></tr>
+</table>
+<h3>Round 5: the re-test</h3>
+<div class="score">
+  <div><strong>4 → 8</strong><span class="meta">Vesper, Traces</span></div>
+  <div><strong>6 → 8</strong><span class="meta">Vesper, Settings</span></div>
+</div>
+<div class="chat">
+  <div class="msg v"><div class="who">VESPER</div><p>Now we are a product. Grouping works and looks like a real tool. The one-line header “23.6 s active · 19 m 16 s elapsed” explains the old 9-minute confusion. I withdraw my left rail, Rook. Still off: the sticky jump bar was see-through; the preview showed a literal “\n”; the Model cell sat 3px high; the trace toolbar split into two rows.</p></div>
+  <div class="msg r"><div class="who">ROOK</div><p>Collapse state survives reload, keys work with a visible ring, active time matches the sum of the turns, “Open in chat” works. Gaps: Left on a header does nothing while a search is forcing groups open; Down from the search box did not enter the list; step selection is lost when you leave; no highlight; the inspector was stacked under the timeline so only 200px showed at 1000x700.</p></div>
+</div>
+<p><b>Then fixed:</b> opaque jump bar, the literal “\n”, cell alignment, toolbar kept on one row, inspector beside the timeline, match highlighting, Down from search. <b>Not done:</b> a per-turn timeline axis, a status grouping, scroll-spy in the jump bar, restoring the selected step, the URL hash, export and copy of ids, readable cards for approval/file/notice steps (still JSON), a filter box on the provider list, and landing on Traces after a reload.</p>
+<p class="meta">Caveats from the reviewers: Rook had one project and two sessions, so he could not confirm that empty groups vanish or that each sort order is correct. Those are covered by unit tests (122 pass in the app). I did not rerun the browser pass after the last small fixes.</p>
+
+<h2>7. Things to know</h2>
+<ul>
+<li>Both reviewers drove the browser build, not the Electron window. The Browse button and notifications remain untested.</li>
+<li>The reviewers’ opinions are model output. I weighed each against the code or a measurement before acting; where they disagreed with each other, the Ask-mode and popover-clipping claims were checked and one was downgraded, the other not reproduced.</li>
+<li>Tests: app 122, server 69, core 287, cli 18, protocol 8. Typecheck clean in all five packages.</li>
+<li>Nothing is committed.</li>
+</ul>
+</main>
+</body>
+</html>

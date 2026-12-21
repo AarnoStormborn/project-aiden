@@ -18,7 +18,7 @@ export const LEVEL: Record<string, [string, string]> = {
   high: ["High", "Thorough"], xhigh: ["Extra high", "Very thorough, slower"], max: ["Max", "Slowest and most thorough"],
 };
 export const MODE: Record<Mode, { label: string; desc: string }> = {
-  ask: { label: "Ask", desc: "Asks before it edits a file or runs a command." },
+  ask: { label: "Ask", desc: "Asks before it edits or writes a file. Commands still run inside the sandbox." },
   workspace: { label: "Workspace", desc: "Edits files in this folder and runs commands in a sandbox. Asks for anything else." },
   full: { label: "Full access", desc: "Runs anything without asking, outside the sandbox." },
 };
@@ -59,8 +59,9 @@ function Pop({ anchor, onClose, narrow, children }: { anchor: HTMLElement | null
   return createPortal(<div ref={ref} className={`cx-pop ${narrow ? "narrow" : ""}`} role="dialog" style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden", top: 0, left: 0 }}>{children}</div>, document.body);
 }
 
-function PopButton({ cls = "", label, title, disabled, narrow, ariaLabel, content }: { cls?: string; label: ReactNode; title?: string; disabled?: boolean; narrow?: boolean; ariaLabel?: string; content: (close: () => void) => ReactNode }) {
+function PopButton({ cls = "", label, title, disabled, narrow, ariaLabel, content, openNow, onOpened }: { openNow?: boolean; onOpened?: () => void; cls?: string; label: ReactNode; title?: string; disabled?: boolean; narrow?: boolean; ariaLabel?: string; content: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLButtonElement>(null); const close = useCallback(() => setOpen(false), []);
+  useEffect(() => { if (openNow) { setOpen(true); onOpened?.(); } }, [openNow, onOpened]); // opened from outside, e.g. the Workspaces plus
   return (
     <>
       <button ref={ref} type="button" className={`cx-chip ${cls}`} {...(title ? { title } : {})} {...(ariaLabel ? { "aria-label": ariaLabel } : {})} disabled={!!disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</button>
@@ -187,15 +188,31 @@ function HostControl({ locked }: { locked: boolean }) {
 }
 
 function FolderPicker({ store, cwd, onPick }: { store: Store; cwd: string | undefined; onPick: (cwd: string) => void }) {
-  const projects = useStore(store, (s) => s.projects); const [path, setPath] = useState("");
-  return <PopButton ariaLabel="Project folder" title={cwd ?? "Choose a folder"} narrow label={<><Ic n="folder" />{cwd ? base(cwd) : "Choose a folder"}<Chev /></>} content={(close) => (
+  const projects = useStore(store, (s) => s.projects); const [path, setPath] = useState(""); const [issue, setIssue] = useState<{ path: string; state: string }>(); const [working, setWorking] = useState(false);
+  type Closer = () => void;
+  // A typed path is checked by the core before it is used: "~" is expanded, a missing folder can be created, a file is refused.
+  const use = async (close: Closer) => {
+    const raw = path.trim(); if (!raw) return; setWorking(true);
+    try {
+      const r = await store.rpc.call("project.check", { path: raw });
+      if (r.state === "folder") { onPick(r.path); close(); } else setIssue(r);
+    } catch (e) { store.error((e as Error).message); } finally { setWorking(false); }
+  };
+  const create = async (close: Closer) => {
+    if (!issue) return; setWorking(true);
+    try { const r = await store.rpc.call("project.createFolder", { path: issue.path }); onPick(r.path); close(); } catch (e) { store.error((e as Error).message); } finally { setWorking(false); }
+  };
+  const note = issue && ({ missing: `${issue.path} does not exist.`, file: `${issue.path} is a file, not a folder.`, relative: "Use a full path: start with / or ~.", empty: "" } as Record<string, string>)[issue.state];
+  const wanted = useStore(store, (s) => s.folderMenuWanted); const opened = useCallback(() => store.set({ folderMenuWanted: false }), [store]);
+  return <PopButton openNow={wanted} onOpened={opened} ariaLabel="Project folder" title={cwd ?? "Choose a folder"} narrow label={<><Ic n="folder" />{cwd ? base(cwd) : "Choose a folder"}<Chev /></>} content={(close) => (
     <>
       <div className="cx-list">{projects.map((p) => <button key={p.id} className="cx-opt" onClick={() => { onPick(p.cwd); close(); }}><Ic n="check" cls={`ck ${p.cwd === cwd ? "" : "hide"}`} /><span className="t"><b>{base(p.cwd)}</b><small className="mono">{p.cwd}</small></span></button>)}
         {projects.length === 0 && <div className="cx-note">No folders yet. Open one below.</div>}</div>
-      <div className="cx-pop-h" style={{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><input placeholder="/path/to/folder" aria-label="Folder path" autoComplete="off" value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && path.trim()) { onPick(path.trim()); close(); } }} /></div>
+      <div className="cx-pop-h" style={{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><input autoFocus placeholder="/path/to/folder or ~/folder" aria-label="Folder path" autoComplete="off" value={path} onChange={(e) => { setPath(e.target.value); setIssue(undefined); }} onKeyDown={(e) => { if (e.key === "Enter") void use(close); }} /></div>
+      {note && <div className="cx-banner red" role="alert">{note}{issue?.state === "missing" && <button className="cx-inline" disabled={working} onClick={() => void create(close)}>Create folder</button>}</div>}
       <div className="cx-pop-f">
         {(window as any).aiden?.pickFolder && <button onClick={async () => { const p = await (window as any).aiden.pickFolder(); if (p) { onPick(p); close(); } }}>Browse…</button>}
-        <button disabled={!path.trim()} onClick={() => { onPick(path.trim()); close(); }}>Use this folder</button></div>
+        <button disabled={!path.trim() || working} onClick={() => void use(close)}>Use this folder</button></div>
     </>)} />;
 }
 
@@ -205,16 +222,33 @@ export interface ViewProps {
   busy: boolean; queue: string[]; onSend: (text: string, how: "start" | "steer") => Promise<boolean>; onStop?: () => void;
   folder: ReactNode; cwd: string | undefined; hostLocked: boolean; usage?: { contextTokens: number; costUsd: number };
   focusKey: string; branchVersion?: number;
+  /** Earlier messages of this session, newest last: Up in an empty box recalls them. */ history?: string[]; /** Slash commands offered when the text starts with "/". Only inside a session. */ commands?: SlashCommand[];
 }
+export interface SlashCommand { name: string; hint: string; desc: string }
+/** A command is a short word after the slash; "/tmp/x/y" is a path the person is talking about, so it is sent as a message. */
+export const isCommand = (t: string) => /^\/[a-z]+(\s|$)/i.test(t);
+export const SLASH: SlashCommand[] = [
+  { name: "/mode", hint: "ask | workspace | full", desc: "Change the permission mode" }, { name: "/stop", hint: "", desc: "Stop the running turn" }, { name: "/traces", hint: "", desc: "Open the traces page" },
+];
 export function ComposerView(p: ViewProps) {
   const { store, choice, busy } = p; const catalog = useCatalog(store, choice.provider);
-  const [text, setText] = useState(""); const ref = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState(""); const ref = useRef<HTMLTextAreaElement>(null); const [pick, setPick] = useState(0); const hist = useRef(-1);
+  const slash = p.commands && /^\/\S*$/.test(text) ? p.commands.filter((c) => c.name.startsWith(text.toLowerCase())) : [];
+  const showSlash = !!p.commands && /^\/\S*$/.test(text);
+  // Esc stops the running turn from anywhere in the window unless a menu is open (which takes the Esc itself). What was queued comes back into the box, not away.
+  const stop = () => { if (p.queue.length) setText((t) => [...p.queue, t].filter(Boolean).join("\n")); p.onStop?.(); };
+  const stopRef = useRef(stop); stopRef.current = stop;
+  useEffect(() => {
+    if (!busy || !p.onStop) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".cx-pop")) stopRef.current(); };
+    window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc);
+  }, [busy, p.onStop]);
   useEffect(() => { ref.current?.focus(); }, [p.focusKey]);
   const model = findModel(catalog, choice.provider, choice.model); const prov = catalog.providers.find((x) => x.id === choice.provider);
   const noKey = prov?.source === "none"; const noModel = !choice.model;
   const submit = async (how: "start" | "steer") => {
-    const t = text.trim(); if (!t || (noKey && !t.startsWith("/")) || noModel) return;
-    setText(""); // cleared before any await, so text typed while a call runs is not glued onto it
+    const t = text.trim(); if (!t || (noKey && !isCommand(t)) || noModel) return;
+    setText(""); hist.current = -1; store.set({ errors: [] }); // cleared before any await, so text typed while a call runs is not glued onto it
     if (!(await p.onSend(t, how))) setText(t);
   };
   const lockMsg = "Wait for the running turn to end to change this";
@@ -224,8 +258,20 @@ export function ComposerView(p: ViewProps) {
     <div className="composer" data-testid="composer">
       {p.queue.length > 0 && <div className="queued" data-testid="queued">{p.queue.length} queued: {p.queue.map((q, i) => <span key={i} className="chip">{q.slice(0, 40)}</span>)}</div>}
       <div className={`cx-card cx-m-${choice.mode}`}>
+        {showSlash && <div className="cx-slash" role="listbox" aria-label="Commands">{slash.length === 0 ? <div className="meta pad">No such command. Esc clears it.</div> : slash.map((c, i) => <button key={c.name} role="option" aria-selected={i === pick % slash.length} className={`cx-opt ${i === pick % slash.length ? "on" : ""}`} onMouseDown={(e) => { e.preventDefault(); setText(c.name + (c.hint ? " " : "")); ref.current?.focus(); }}><code>{c.name}</code><span className="meta">{c.hint}</span><span className="t"><small>{c.desc}</small></span></button>)}</div>}
         <textarea ref={ref} value={text} rows={2} aria-label="Message" placeholder={busy ? "Type to queue the next message, or steer the current one…" : "Ask anything, or describe a task…"}
-          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit("start"); } }} />
+          onChange={(e) => { setText(e.target.value); setPick(0); }} onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (showSlash && slash.length) {
+              if (e.key === "ArrowDown") { e.preventDefault(); setPick((i) => (i + 1) % slash.length); return; } if (e.key === "ArrowUp") { e.preventDefault(); setPick((i) => (i - 1 + slash.length) % slash.length); return; }
+              if (e.key === "Tab" || (e.key === "Enter" && text.toLowerCase() !== slash[pick % slash.length]!.name)) { e.preventDefault(); const c = slash[pick % slash.length]!; setText(c.name + (c.hint ? " " : "")); return; }
+            }
+            if (e.key === "Escape" && showSlash) { e.preventDefault(); setText(""); return; }
+            const h = p.history ?? [];
+            if (e.key === "ArrowUp" && h.length && (text === "" || hist.current >= 0) && !e.shiftKey) { e.preventDefault(); hist.current = Math.min(h.length - 1, hist.current + 1); setText(h[h.length - 1 - hist.current]!); return; }
+            if (e.key === "ArrowDown" && hist.current >= 0) { e.preventDefault(); hist.current -= 1; setText(hist.current < 0 ? "" : h[h.length - 1 - hist.current]!); return; }
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit("start"); }
+          }} />
         <div className="cx-row">
           <div className="cx-l">
             <PopButton cls={`cx-mode m-${choice.mode}`} ariaLabel="Permission mode" disabled={busy} title={busy ? lockMsg : "Permission mode"} label={<><i className={`cx-dot m-${choice.mode}`} /><span className="lbl">{MODE[choice.mode].label}</span><Chev /></>}
@@ -240,7 +286,7 @@ export function ComposerView(p: ViewProps) {
           </div>
           <span className="spacer" />
           {busy && <button className="cx-text" onClick={() => void submit("steer")} disabled={!text.trim()} title="Inject this before the next model call">Steer</button>}
-          {busy && p.onStop && <button className="cx-send stop" aria-label="Stop" title="Stop the running turn" onClick={p.onStop}><Ic n="stop" /></button>}
+          {busy && p.onStop && <button className="cx-send stop" aria-label="Stop" title="Stop the running turn (Esc)" onClick={stop}><Ic n="stop" /></button>}
           <button className="cx-send" aria-label={busy ? "Queue" : "Send"} title={busy ? "Queue this message for after the turn" : "Send"} onClick={() => void submit("start")} disabled={!text.trim() || (noKey && !text.trim().startsWith("/")) || noModel}><Ic n="up" /></button>
         </div>
       </div>
@@ -273,16 +319,17 @@ export function Composer({ store, sessionId, state }: { store: Store; sessionId:
     const [c, arg] = t.split(/\s+/);
     if (c === "/stop") { await store.rpc.call("turn.interrupt", { sessionId }); return true; }
     if (c === "/mode" && arg && ["ask", "workspace", "full"].includes(arg)) { await store.rpc.call("session.setMode", { sessionId, mode: arg }).catch((e) => store.error(e.message)); return true; }
+    if (c === "/mode") { store.error("Use /mode ask, /mode workspace or /mode full."); return false; }
     if (c === "/traces") { store.set({ view: "traces" }); return true; }
-    store.error(`Unknown command ${c}. Try /mode ask|workspace|full, /stop or /traces.`); return true;
+    store.error(`Unknown command ${c}. Try /mode ask|workspace|full, /stop or /traces.`); return false; // false keeps what was typed
   };
   const onSend = async (t: string, how: "start" | "steer") => {
-    if (t.startsWith("/")) return command(t);
+    if (isCommand(t)) return command(t);
     try { await store.rpc.call(how === "steer" ? "turn.steer" : "turn.start", { sessionId, input: t }); return true; } catch (e) { store.error((e as Error).message); return false; }
   };
   return <ComposerView store={store} choice={choice} onChoice={onChoice} busy={!!state?.busy} queue={state?.queue ?? []} onSend={onSend} onStop={() => void store.rpc.call("turn.interrupt", { sessionId })}
     folder={<span className="cx-chip locked" title={state?.cwd ?? chat.cwd}><Ic n="folder" />{base(state?.cwd ?? chat.cwd ?? "")}<Ic n="lock" cls="lk" /></span>} cwd={state?.cwd ?? chat.cwd} hostLocked
-    {...(state ? { usage: { contextTokens: state.contextTokens, costUsd: state.costUsd } } : {})} focusKey={sessionId} branchVersion={turns} />;
+    {...(state ? { usage: { contextTokens: state.contextTokens, costUsd: state.costUsd } } : {})} focusKey={sessionId} branchVersion={turns} commands={SLASH} history={chat.turns.map((t) => t.input).filter(Boolean)} />;
 }
 
 // ------------------------------------------------------------------------------------------------ before a session exists
@@ -304,7 +351,7 @@ export function NewSession({ store }: { store: Store }) {
   useEffect(() => { if (!touched.current) setChoice((c) => ({ ...c, provider: defaults.provider, model: defaults.model, mode: defaults.mode })); }, [defaults.provider, defaults.model, defaults.mode]);
   const onChoice = (c: ChoiceChange) => { touched.current = true; setChoice((cur) => ({ ...cur, ...c })); };
   const onSend = async (t: string): Promise<boolean> => {
-    if (t.startsWith("/")) { store.error("Commands work inside a session. Send a message to start one."); return false; }
+    if (isCommand(t)) { store.error("Commands work inside a session. Send a message to start one."); return false; }
     if (!cwd) { store.error("Choose a folder first."); return false; }
     try {
       const r = await store.rpc.call("session.create", { cwd, mode: choice.mode, provider: choice.provider, model: choice.model, ...(choice.thinking !== "off" ? { thinking: choice.thinking } : {}) });
@@ -315,7 +362,7 @@ export function NewSession({ store }: { store: Store }) {
   return (
     <div className="cx-new" data-testid="new-session">
       <h2>{greeting}</h2>
-      <p className="meta">Pick a folder, then describe the task.</p>
+      <p className="meta">{cwd ? `In ${base(cwd)}. Describe the task.` : "Pick a folder, then describe the task."}</p>
       <ComposerView store={store} choice={choice} onChoice={onChoice} busy={false} queue={[]} onSend={onSend} focusKey={cwd ?? ""}
         folder={<FolderPicker store={store} cwd={cwd} onPick={(c) => { setCwd(c); store.set({ draftCwd: c }); }} />} cwd={cwd} hostLocked={false} />
     </div>

@@ -9,6 +9,7 @@ import {
   type EffectiveSettings, type Skill, type SkillDiagnostic, listSessions, listModels, findSessionFile, readRecords, BlobStore, projectIdFor, newId,
   type ApprovalRequest, type ApprovalReply, type Mode, type SessionEvent, type Transport, type SessionOptions,
 } from "@aiden/core";
+import { checkFolder, createFolder, folderProblem } from "./folders.ts";
 import { APP, RpcError, type Handler } from "./rpc.ts";
 import { readFile, tree, safeJoin } from "./files.ts";
 import { gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, prCreate, prList, type GitTools } from "./git.ts";
@@ -146,7 +147,7 @@ export class Hub {
     const mgr = new McpManager({ cwd, servers: e.startable }); await mgr.start(); this.mcp.set(cwd, { key: e.mcpKey, mgr });
   }
   private async prepare(method: string, p: any): Promise<void> {
-    if (method === "session.create" || method === "extensions.list") { if (typeof p?.cwd === "string") await this.warm(p.cwd); return; }
+    if (method === "session.create" || method === "extensions.list") { if (typeof p?.cwd === "string") { const c = checkFolder(p.cwd); if (c.state === "folder") await this.warm(c.path); } return; }
     if (typeof p?.sessionId !== "string" || this.live.has(p.sessionId)) return;
     if (!/^(session\.resume|turn\.|comments\.)/.test(method)) return;
     const file = findSessionFile(this.dataDir, p.sessionId); if (!file) return;
@@ -160,14 +161,15 @@ export class Hub {
       extensions: { skills: e.skills.map((s) => ({ id: `${s.source}:${s.name}`, hash: s.hash })), mcp: (e.mcp?.status ?? []).filter((s) => s.state === "ready").map((s) => ({ id: `mcp:${s.name}`, version: s.source, hash: s.hash })) },
     };
   }
-  private extensionsList(cwd: string) {
-    const e = this.extFor(cwd); const projectId = projectIdFor(this.dataDir, cwd); const trusted = this.projectApprovals(projectId);
+  /** Without a folder this is the global view: only what applies to every project (a folder that never exists stands in for "no project"). */
+  private extensionsList(folder: string | undefined) {
+    const cwd = folder ?? join(this.dataDir, ".no-project"); const e = this.extFor(cwd); const projectId = projectIdFor(this.dataDir, cwd); const trusted = this.projectApprovals(projectId);
     const all = discoverSkills({ dataDir: this.dataDir, cwd }).skills;
     return {
       skills: all.map((s) => ({ name: s.name, description: s.description, source: s.source, hash: s.hash.slice(0, 12), disabled: e.settings.disabledSkills.has(s.name), trusted: s.source === "global" || trusted.has(skillTrustKey(cwd, s)) })),
       diagnostics: e.diagnostics.map((d) => ({ dir: d.dir, problem: d.problem })),
       mcp: Object.entries(e.settings.mcpServers).map(([name, cfg]) => {
-        const st = this.mcp.get(cwd)?.mgr.status.find((s) => s.name === name);
+        const st = (folder ? this.mcp.get(cwd)?.mgr.status : [...this.mcp.values()].flatMap((m) => m.mgr.status))?.find((s) => s.name === name); // global view: any running project that already started this server
         return { name, source: cfg.source, command: cfg.command, args: cfg.args, disabled: cfg.disabled, disabledTools: cfg.disabledTools, trusted: cfg.source === "global" || trusted.has(mcpTrustKey(cwd, name, serverHash(cfg))), state: cfg.disabled ? "disabled" : cfg.source === "project" && !trusted.has(mcpTrustKey(cwd, name, serverHash(cfg))) ? "needs trust" : st?.state ?? "not started", error: st?.error, tools: st?.tools ?? [] };
       }),
       notes: e.settings.notes,
@@ -217,7 +219,7 @@ export class Hub {
   }
 
   createSession(p: { cwd: string; mode?: Mode; model?: string; provider?: string; thinking?: Thinking }): string {
-    if (!existsSync(p.cwd)) throw new RpcError(APP.notFound, `no such folder: ${p.cwd}`);
+    const chk = checkFolder(p.cwd); const bad = folderProblem(chk); if (bad) throw new RpcError(APP.notFound, bad); p = { ...p, cwd: chk.path }; // "~/x" and "dir/" become one canonical path before anything keys off it
     const projectId = projectIdFor(this.dataDir, p.cwd);
     const holder: { live?: Live } = {};
     const eff = this.extFor(p.cwd).settings; const d = this.defaults;
@@ -275,6 +277,8 @@ export class Hub {
         const counts = new Map<string, number>(); for (const s of listSessions(this.dataDir)) counts.set(s.projectId, (counts.get(s.projectId) ?? 0) + 1);
         return { projects: Object.entries(table).filter(([cwd]) => existsSync(cwd)).map(([cwd, id]) => ({ id, cwd, sessions: counts.get(id) ?? 0 })) };
       },
+      "project.check": (p) => checkFolder(p.path),
+      "project.createFolder": (p) => { const c = createFolder(p.path); if (c.state !== "folder") throw new RpcError(APP.refused, folderProblem(c) ?? "could not create the folder"); return c; },
       "session.create": (p) => ({ sessionId: this.createSession(p) }),
       "session.list": (p) => {
         const live = new Map(this.liveStates().map((s) => [s.sessionId, s]));
@@ -345,7 +349,7 @@ export class Hub {
         if (!cfg || cfg.source !== "project") throw new RpcError(APP.notFound, `no project server named ${p.server}`);
         const key = mcpTrustKey(root, p.server, serverHash(cfg)); this.rememberForProject(projectIdFor(this.dataDir, root), key); await this.warm(root); return this.extensionsList(root);
       },
-      "extensions.list": (p) => this.extensionsList(this.projectRoot(p.cwd)),
+      "extensions.list": (p) => this.extensionsList(p.cwd ? this.projectRoot(p.cwd) : undefined),
       "settings.get": (p) => this.settingsGet(p.cwd ? this.projectRoot(p.cwd) : undefined),
       "settings.update": (p) => this.settingsUpdate(p.scope, p.cwd, p.patch),
       "git.status": (p) => gitStatus(this.gitTools, this.projectRoot(p.cwd)),

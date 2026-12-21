@@ -134,7 +134,7 @@ describe("mode, delete and errors", () => {
     await h.call("turn.start", { sessionId, input: "x" }); await h.waitFor(() => h.notes.some((n) => n.params?.type === "turn.end"));
     await h.call("session.delete", { sessionId }); expect(listSessions(env.dataDir)).toEqual([]);
     await expect(h.call("session.get", { sessionId })).rejects.toMatchObject({ code: -32001 });
-    await expect(h.call("session.create", { cwd: join(env.root, "nope") })).rejects.toThrow(/no such folder/);
+    await expect(h.call("session.create", { cwd: join(env.root, "nope") })).rejects.toThrow(/nope does not exist/);
     await expect(h.call("turn.start", { sessionId: 5 })).rejects.toMatchObject({ code: -32602 }); await h.hub.close();
   });
   test("trace.blob serves stored content and refuses anything that is not a hash", async () => {

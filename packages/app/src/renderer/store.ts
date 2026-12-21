@@ -3,24 +3,35 @@
 import { useSyncExternalStore } from "react";
 import { applyRecord, emptyChat, fromRecords, withPending, type Chat, type Rec } from "../shared/model.ts";
 import { RpcClient } from "./rpc.ts";
+import type { GroupBy, SortBy } from "./traceGroups.ts";
 
 export interface LiveState { sessionId: string; cwd: string; provider?: string; thinking?: string; model: string; mode: "ask" | "workspace" | "full"; busy: boolean; queue: string[]; pendingApprovals: number; costUsd: number; contextTokens: number }
 export interface SessionRow { id: string; projectId: string; cwd: string; title: string; model?: string; source?: string; started: string; updated: string; turns: number; costUsd: number; errors: number; status: string; live: LiveState | null }
 export interface ApprovalReq { sessionId: string; callId: string; tool: string; summary: string; rule: string; reason: string; noCheckpoint: boolean; args?: any }
 export interface Project { id: string; cwd: string; sessions: number }
 export interface LiveText { text: string; thinking: string }
+export interface TracesState { q: string; openId?: string | undefined; group: GroupBy; sort: SortBy; errorsOnly: boolean; collapsed: string[] }
+const TRACES_KEY = "aiden.traces.v1";
+/** Grouping, sort and collapsed groups are preferences, so they outlive a reload; the query and the open trace do not. */
+export function loadTracesPrefs(): Pick<TracesState, "group" | "sort" | "collapsed"> {
+  const d = { group: "project" as GroupBy, sort: "updated" as SortBy, collapsed: [] as string[] };
+  try { const r = JSON.parse(localStorage.getItem(TRACES_KEY) ?? "{}"); return { group: ["project", "day", "none"].includes(r.group) ? r.group : d.group, sort: ["updated", "cost", "errors", "turns"].includes(r.sort) ? r.sort : d.sort, collapsed: Array.isArray(r.collapsed) ? r.collapsed.filter((x: unknown) => typeof x === "string") : [] }; } catch { return d; }
+}
+export const saveTracesPrefs = (t: TracesState) => { try { localStorage.setItem(TRACES_KEY, JSON.stringify({ group: t.group, sort: t.sort, collapsed: t.collapsed })); } catch { /* private mode: not kept */ } };
 export type View = "chat" | "traces" | "settings" | "extras";
 
 export interface AppState {
   connected: boolean; hasKey: boolean; defaults: { provider: string; model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
   projects: Project[]; sessions: SessionRow[]; currentId?: string | undefined; /** Folder chosen on the new-session screen. */ draftCwd?: string | undefined; view: View;
   chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
-  errors: string[]; panel: "changes" | "files" | "pr"; changesVersion: number;
+  errors: string[]; panel: "changes" | "files" | "pr"; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
+  /** The Traces page: kept here so leaving and coming back finds the same query, grouping and open trace. */ traces: TracesState; /** Sidebar shown (Cmd+B). */ sidebarOpen: boolean; /** Set by the Workspaces plus; the folder menu opens once and clears it. */ folderMenuWanted: boolean;
 }
-const initial: AppState = { connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
+const initial: AppState = { traces: { q: "", errorsOnly: false, ...loadTracesPrefs() }, sidebarOpen: true, folderMenuWanted: false, panelOpen: typeof innerWidth !== "number" || innerWidth >= 1000, connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
 
 export class Store {
-  state: AppState = initial; private subs = new Set<() => void>(); rpc: RpcClient;
+  // Trace preferences are read again per store: a reload starts a new one.
+  state: AppState = { ...initial, traces: { ...initial.traces, ...loadTracesPrefs() } }; private subs = new Set<() => void>(); rpc: RpcClient;
   private lastSeq = new Map<string, number>();
   constructor(rpc: RpcClient) {
     this.rpc = rpc;
@@ -30,6 +41,7 @@ export class Store {
   subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f); };
   getState = () => this.state;
   set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) { this.state = { ...this.state, ...(typeof patch === "function" ? patch(this.state) : patch) }; for (const f of this.subs) f(); }
+  setTraces(patch: Partial<TracesState>) { this.set((s) => { const traces = { ...s.traces, ...patch }; saveTracesPrefs(traces); return { traces }; }); }
   error(msg: string) { this.set((s) => ({ errors: [...s.errors.slice(-4), msg] })); }
   dismissError(i: number) { this.set((s) => ({ errors: s.errors.filter((_, j) => j !== i) })); }
 
@@ -45,7 +57,9 @@ export class Store {
   }
   /** A background refresh; a failure here (connection dropped) is picked up by the next sync, so it is not an error to show. */
   /** Show the new-session screen (optionally with a folder already chosen). */
-  newSession(cwd?: string) { this.set({ view: "chat", currentId: undefined, draftCwd: cwd }); }
+  newSession(cwd?: string) { this.set({ view: "chat", currentId: undefined, draftCwd: cwd, errors: [] }); }
+  /** The Workspaces plus: the new-session screen with the folder menu already open, so the click always shows something. */
+  addWorkspace() { this.set({ view: "chat", currentId: undefined, errors: [], folderMenuWanted: true }); }
   refreshQuietly() { this.refreshSessions().catch(() => {}); }
   async refreshSessions() { const sl = await this.rpc.call("session.list", {}); const pl = await this.rpc.call("project.list"); this.set({ sessions: sl.sessions, projects: pl.projects }); }
 
@@ -59,7 +73,7 @@ export class Store {
     this.set((s) => ({ chats: { ...s.chats, [id]: chat }, live: { ...s.live, [id]: { text: "", thinking: "" } } }));
   }
   async open(id: string) {
-    this.set({ currentId: id, view: "chat" });
+    this.set({ currentId: id, view: "chat", errors: [] });
     try { await this.rpc.call("session.resume", { sessionId: id }); await this.load(id); const g = await this.rpc.call("session.get", { sessionId: id }); this.set((s) => ({ states: { ...s.states, [id]: g.state } })); }
     catch (e) { this.error((e as Error).message); }
   }

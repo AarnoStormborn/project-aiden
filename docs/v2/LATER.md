@@ -67,3 +67,7 @@ Things found while building M0 to M2 that were deliberately not done. Each has t
 - Light presets (Daylight, Frost) were not walked through every screen; check diffs, traces and approval cards in them.
 - Font sizes scale message and code text and the whole window (zoom); some fixed pixel sizes in the traces page do not follow the message size.
 - Streaming reveal re-lexes the text each frame; very long answers may need a cheaper incremental renderer.
+- Extras: no add or remove of skills from the page (skills are folders on disk), no per-server restart button, no search; a global MCP server's tools are listed only once some project has started it.
+- A folder typed in the new-session menu can be created, but a created folder is not made a git repository.
+- Review follow-ups (2026-12-21): diff view with per-hunk revert; session menu (rename, pin, delete); footer cost differs from the sidebar total; raw model id flashes on a fresh load; slash menu not offered on the new-session screen; Esc-stop seen only in a unit test, not on a slow turn; trace ribbon along the top of the chat.
+- Traces and Settings follow-ups (2026-12-21): per-turn timeline axis; keep the selected step and a URL hash for the Traces page; export (ATIF or JSON) and copy buttons for ids; readable cards for approval, file and notice steps; status grouping; scroll-spy in the Settings jump bar; filter box on the provider list; model display names in Traces.

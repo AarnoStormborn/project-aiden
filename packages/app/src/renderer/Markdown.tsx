@@ -1,6 +1,7 @@
 // Markdown to React elements, never to an HTML string: model output is untrusted, so nothing here can inject markup.
 // Links are shown only if they are http(s); raw HTML in the text is shown as text.
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { CopyButton } from "./Copy.tsx";
 import { marked, splitStable, type Token } from "../shared/markdown.ts";
 
 const safeHref = (h: string) => /^https?:\/\//i.test(h) ? h : undefined;
@@ -30,7 +31,7 @@ function block(tokens: Token[], key = "b"): ReactNode {
       case "space": return null;
       case "paragraph": return <p key={k}>{inline(t.tokens, k)}</p>;
       case "heading": { const H = `h${Math.min(6, t.depth)}` as "h1"; return <H key={k}>{inline(t.tokens, k)}</H>; }
-      case "code": return <pre key={k} data-lang={t.lang || undefined}><code>{t.text}</code></pre>;
+      case "code": return <div key={k} className="withcopy"><pre data-lang={t.lang || undefined}><code>{t.text}</code></pre><CopyButton text={t.text} label="Copy the code" /></div>;
       case "blockquote": return <blockquote key={k}>{block(t.tokens, k)}</blockquote>;
       case "hr": return <hr key={k} />;
       case "list": { const L = t.ordered ? "ol" : "ul"; return <L key={k} {...(t.ordered && t.start !== 1 ? { start: t.start } : {})}>{t.items.map((it: any, j: number) => <li key={j}>{it.task ? <input type="checkbox" checked={!!it.checked} readOnly /> : null}{block(it.tokens, `${k}.${j}`)}</li>)}</L>; }

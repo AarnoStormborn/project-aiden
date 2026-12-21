@@ -6,7 +6,7 @@ export type ToolStatus = "running" | "awaiting" | "ok" | "error" | "denied" | "i
 export interface ToolItem {
   kind: "tool"; seq: number; callId: string; name: string; args: any; summary: string; status: ToolStatus; readOnly: boolean;
   durationMs?: number; output?: string; outputTruncated?: boolean; error?: string; exitCode?: number;
-  approval?: { decision: "allow" | "deny"; decidedBy: string; waitMs?: number };
+  approval?: { decision: "allow" | "deny"; decidedBy: string; rule?: string; waitMs?: number };
 }
 export interface TextItem { kind: "text"; seq: number; text: string }
 export interface ThinkingItem { kind: "thinking"; seq: number; text: string }
@@ -19,7 +19,7 @@ export interface Turn {
   message?: string; items: Item[]; usage: Usage; changedFiles: string[]; model?: string;
 }
 export interface Mark { seq: number; kind: string; targetSeq?: number; note?: string; path?: string; line?: number; batchId?: string }
-export interface Approval { decision: "allow" | "deny"; decidedBy: string; waitMs?: number }
+export interface Approval { decision: "allow" | "deny"; decidedBy: string; rule?: string; waitMs?: number }
 export interface Chat { turns: Turn[]; marks: Mark[]; cwd: string; lastSeq: number; model?: string; /** decisions by call id; the approval record is written before the call's own tool.start */ approvals: Record<string, Approval> }
 
 export const emptyChat = (): Chat => ({ turns: [], marks: [], cwd: "", lastSeq: -1, approvals: {} });
@@ -64,7 +64,7 @@ export function applyRecord(chat: Chat, r: Rec): Chat {
     }); return c;
     case "llm.error": upd((t) => { t.items.push({ kind: "notice", seq: r.seq, level: d.willRetry ? "warn" : "error", text: `${d.willRetry ? "Model call failed, retrying" : "Model call failed"} (${d.class}${d.status ? " " + d.status : ""}): ${String(d.message).slice(0, 300)}` }); return t; }); return c;
     case "tool.start": upd((t) => { const ap = c.approvals[d.callId]; t.items.push({ kind: "tool", seq: r.seq, callId: d.callId, name: d.name, args: d.args, summary: summarizeCall(d.name, d.args), status: ap?.decision === "deny" ? "denied" : "running", readOnly: !!d.readOnly, ...(ap ? { approval: ap } : {}) }); return t; }); return c;
-    case "approval": { const ap: Approval = { decision: d.decision, decidedBy: d.decidedBy, ...(d.waitMs ? { waitMs: d.waitMs } : {}) };
+    case "approval": { const ap: Approval = { decision: d.decision, decidedBy: d.decidedBy, ...(d.rule ? { rule: d.rule } : {}), ...(d.waitMs ? { waitMs: d.waitMs } : {}) };
       upd((t) => { t.items = t.items.map((i) => i.kind === "tool" && i.callId === d.callId ? { ...i, approval: ap, ...(d.decision === "deny" ? { status: "denied" as const } : {}) } : i); return t; });
       return { ...c, approvals: { ...c.approvals, [d.callId]: ap } }; }
     case "tool.end": upd((t) => { t.items = t.items.map((i) => i.kind === "tool" && i.callId === d.callId ? {

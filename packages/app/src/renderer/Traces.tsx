@@ -1,39 +1,89 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Rec } from "../shared/model.ts";
 import { buildTimeline, nextError, type Span, type Timeline } from "../shared/spans.ts";
-import { ago, base, money, secs, tokens } from "./format.ts";
+import { Thumb } from "./Chat.tsx";
+import { ago, base, midTruncate, money, secs, tokens } from "./format.ts";
 import { type Store, useStore } from "./store.ts";
+import { groupHits, type GroupBy, type Hit, type SortBy } from "./traceGroups.ts";
 import { VirtualList } from "./VirtualList.tsx";
 
-interface Hit { id: string; title: string; cwd: string; model?: string; updated: string; turns: number; costUsd: number; errors: number; status: string; snippet?: string }
-
+/** Where the page is lives in the store, so leaving for Settings and coming back finds the same list and the same open trace. */
 export function Traces({ store }: { store: Store }) {
-  const [openId, setOpenId] = useState<string>();
-  return <div className="traces">{openId ? <TraceView store={store} id={openId} onBack={() => setOpenId(undefined)} /> : <SessionList store={store} onOpen={setOpenId} />}</div>;
+  const openId = useStore(store, (s) => s.traces.openId);
+  return <div className="traces">{openId ? <TraceView store={store} id={openId} onBack={() => store.setTraces({ openId: undefined })} /> : <SessionList store={store} onOpen={(id) => store.setTraces({ openId: id })} />}</div>;
 }
 
+/** Wraps the part of a line that matched the search in <mark>, so it is clear why a session was found. */
+export function Highlight({ text, q }: { text: string; q: string }) {
+  const n = q.trim().toLowerCase(); if (!n) return <>{text}</>; const at = text.toLowerCase().indexOf(n); if (at < 0) return <>{text}</>;
+  return <>{text.slice(0, at)}<mark>{text.slice(at, at + n.length)}</mark>{text.slice(at + n.length)}</>;
+}
+const shortModel = (m?: string) => (m ?? "").replace(/^claude-/, "");
+const STATUS: Record<string, string> = { done: "done", running: "running", error: "failed", failed: "failed", interrupted: "stopped" };
+
 function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => void }) {
-  const [q, setQ] = useState(""); const [errorsOnly, setErrorsOnly] = useState(false); const [hits, setHits] = useState<Hit[]>([]); const [total, setTotal] = useState(0); const [ms, setMs] = useState<number>();
-  const seq = useRef(0); const connected = useStore(store, (s) => s.connected);
+  const { q, errorsOnly, group, sort, collapsed } = useStore(store, (s) => s.traces);
+  const [hits, setHits] = useState<Hit[]>([]); const [total, setTotal] = useState(0); const [ms, setMs] = useState<number>(); const [loaded, setLoaded] = useState(false);
+  const seq = useRef(0); const connected = useStore(store, (s) => s.connected); const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!connected) return; const n = ++seq.current;
-    const h = setTimeout(async () => { const t0 = performance.now(); try { const r = await store.rpc.call("trace.search", { query: q, errorsOnly, limit: 200 }); if (n === seq.current) { setHits(r.hits); setTotal(r.total); setMs(performance.now() - t0); } } catch (e) { store.error((e as Error).message); } }, q ? 120 : 0);
+    const h = setTimeout(async () => { const t0 = performance.now(); try { const r = await store.rpc.call("trace.search", { query: q, errorsOnly, limit: 200 }); if (n === seq.current) { setHits(r.hits); setTotal(r.total); setMs(performance.now() - t0); setLoaded(true); } } catch (e) { store.error((e as Error).message); } }, q ? 120 : 0);
     return () => clearTimeout(h);
   }, [q, errorsOnly, store, connected]);
+  const groups = useMemo(() => groupHits(hits, group, sort), [hits, group, sort]);
+  const searching = q.trim() !== "" || errorsOnly; // a search shows every group that has a hit, open, whatever was collapsed before
+  const isShut = (k: string) => !searching && group !== "none" && collapsed.includes(k);
+  const toggle = (k: string) => store.setTraces({ collapsed: collapsed.includes(k) ? collapsed.filter((x) => x !== k) : [...collapsed, k] });
+  const projects = new Set(hits.map((h) => h.cwd)).size;
+  /** Up and Down move between group headers and rows; Left and Right close and open a header; "/" jumps to the search box. */
+  const nav = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t instanceof HTMLInputElement && t.type === "search" && e.key === "ArrowDown") { e.preventDefault(); box.current?.querySelector<HTMLElement>("[data-nav]")?.focus(); return; }
+    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
+    const all = [...(box.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? [])]; const i = all.indexOf(t);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]?.focus(); }
+    else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && t.dataset.group) { const k = t.dataset.group, shut = collapsed.includes(k); if ((e.key === "ArrowLeft") !== shut) { e.preventDefault(); if (!searching) toggle(k); } }
+    else if (e.key === "/") { e.preventDefault(); box.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus(); }
+  };
+  const row = (h: Hit) => (
+    <tr key={h.id} className="trace-row" onClick={() => onOpen(h.id)} tabIndex={0} data-nav onKeyDown={(e) => { if (e.key === "Enter") onOpen(h.id); }} data-testid="trace-row">
+      <td className="ttask"><div className="ttitle" title={h.title}><Highlight text={h.title} q={q} /></div>{h.snippet && <div className="meta snippet"><Highlight text={h.snippet} q={q} /></div>}</td>
+      {group !== "project" && <td className="tcell" title={h.cwd}>{base(h.cwd)}</td>}
+      <td className="tcell mono" title={h.model}>{shortModel(h.model)}</td><td className="tcell num">{h.turns}</td><td className="tcell num">{money(h.costUsd)}</td>
+      <td className="tcell">{h.errors > 0 ? <span className="pill err" title={`${h.errors} error${h.errors === 1 ? "" : "s"}`}>{h.errors}</span> : <span className="meta">–</span>}</td>
+      <td className="tcell"><span className={`pill ${STATUS[h.status] ?? "done"}`}>{STATUS[h.status] ?? h.status}</span></td><td className="tcell">{ago(h.updated)}</td>
+      <td className="tcell"><button className="link" onClick={(e) => { e.stopPropagation(); void store.open(h.id); }} title="Open this session in the chat">Open in chat</button></td>
+    </tr>);
+  const cols = group === "project" ? 8 : 9;
   return (
-    <div className="page wide" data-testid="session-list">
+    <div className="page wide" data-testid="session-list" ref={box} onKeyDown={nav}>
       <h2>Traces</h2>
       <div className="searchbar">
-        <input autoFocus type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search what was asked, what ran, what failed, which files changed…" aria-label="Search sessions" />
-        <label><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} /> with errors</label>
+        <input autoFocus type="search" value={q} onChange={(e) => store.setTraces({ q: e.target.value })} placeholder="Search what was asked, what ran, what failed, which files changed…  ( / )" aria-label="Search sessions" />
+        <label className="chipcheck"><input type="checkbox" checked={errorsOnly} onChange={(e) => store.setTraces({ errorsOnly: e.target.checked })} /> with errors</label>
       </div>
-      <div className="meta">{total} session{total === 1 ? "" : "s"}{hits.length < total ? ` (showing ${hits.length})` : ""}{ms !== undefined ? ` · ${Math.round(ms)} ms` : ""}</div>
-      <table className="sessions"><thead><tr><th>Task</th><th>Project</th><th>Model</th><th>Turns</th><th>Cost</th><th>Errors</th><th>Status</th><th>Updated</th></tr></thead>
-        <tbody>{hits.map((h) => (
-          <tr key={h.id} onClick={() => onOpen(h.id)} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(h.id); }} data-testid="trace-row">
-            <td><div className="ttitle">{h.title}</div>{h.snippet && <div className="meta snippet">…{h.snippet}…</div>}</td><td title={h.cwd}>{base(h.cwd)}</td><td>{h.model ?? ""}</td><td>{h.turns}</td><td>{money(h.costUsd)}</td><td className={h.errors ? "bad" : ""}>{h.errors || ""}</td><td>{h.status}</td><td>{ago(h.updated)}</td>
-          </tr>))}</tbody></table>
-      {hits.length === 0 && <div className="meta pad">{q || errorsOnly ? "Nothing matches." : "No sessions yet."}</div>}
+      <div className="tracetools">
+        <div className="seg" role="group" aria-label="Group by"><span className="meta seglabel">Group by</span>
+          {(["project", "day", "none"] as GroupBy[]).map((g) => <button key={g} aria-pressed={group === g} onClick={() => store.setTraces({ group: g })}>{g === "project" ? "Project" : g === "day" ? "Day" : "None"}</button>)}</div>
+        <label className="meta">Sort <select aria-label="Sort by" value={sort} onChange={(e) => store.setTraces({ sort: e.target.value as SortBy })}><option value="updated">Newest</option><option value="cost">Cost</option><option value="errors">Errors</option><option value="turns">Turns</option></select></label>
+        <span className="spacer" />
+        <span className="meta" title={ms !== undefined ? `Searched in ${Math.round(ms)} ms` : undefined}>{total} session{total === 1 ? "" : "s"}{projects ? ` across ${projects} project${projects === 1 ? "" : "s"}` : ""}{hits.length < total ? ` (showing ${hits.length})` : ""}</span>
+      </div>
+      <table className="sessions"><thead><tr><th>Task</th>{group !== "project" && <th>Project</th>}<th>Model</th><th className="num">Turns</th><th className="num">Cost</th><th>Errors</th><th>Status</th><th>Updated</th><th /></tr></thead>
+        <tbody>{groups.map((g) => {
+          const shut = isShut(g.key);
+          return [
+            group !== "none" && (
+              <tr key={"h" + g.key} className="ghead"><td colSpan={cols}>
+                <button className="gbtn" data-nav data-group={g.key} aria-expanded={!shut} onClick={() => { if (!searching) toggle(g.key); }} title={g.path ?? g.title}>
+                  <svg className={`gchev ${shut ? "shut" : ""}`} viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  <span className="gname">{g.title}</span>{g.path && <span className="gpath">{midTruncate(g.path, 48)}</span>}
+                  <span className="gstats"><span>{g.rows.length} session{g.rows.length === 1 ? "" : "s"}</span><span>{g.turns} turn{g.turns === 1 ? "" : "s"}</span><span>{money(g.cost)}</span>{g.errors > 0 && <span className="pill err">{g.errors} error{g.errors === 1 ? "" : "s"}</span>}<span>{ago(g.updated)}</span></span>
+                </button></td></tr>),
+            ...(shut ? [] : g.rows.map(row)),
+          ];
+        })}</tbody></table>
+      {loaded && hits.length === 0 && <div className="meta pad" role="status">{q || errorsOnly ? <>No session matches{q ? ` “${q}”` : ""}. <button className="link" onClick={() => store.setTraces({ q: "", errorsOnly: false })}>Clear the search</button></> : <>No traces yet. Run a session and its steps will appear here. <button className="link" onClick={() => store.newSession()}>New session</button></>}</div>}
     </div>
   );
 }
@@ -58,7 +108,7 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
     <div className="traceview" data-testid="trace-view" tabIndex={0} onKeyDown={(e) => { if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return; if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); move(1); } else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); move(-1); } else if (e.key === "e") goError(); }}>
       <div className="tracehead">
         <button className="link" onClick={onBack}>← all sessions</button>
-        <span className="meta">{records.length} records · {secs(tl.totalMs)} · {tokens(tl.totalTokens)} tokens · {money(tl.totalCostUsd)}{loadMs !== undefined ? ` · loaded in ${Math.round(loadMs)} ms` : ""}</span>
+        <span className="meta" title="Active time adds up the turns. Elapsed runs from the first record to the last, and includes time spent waiting or idle.">{records.length} records · {secs(tl.spans.filter((s) => s.kind === "turn").reduce((a, s) => a + s.durMs, 0))} active · {secs(tl.totalMs)} elapsed · {tokens(tl.totalTokens)} tokens · {money(tl.totalCostUsd)}{loadMs !== undefined ? ` · loaded in ${Math.round(loadMs)} ms` : ""}</span>
         <span className="spacer" />
         <label className="meta"><input type="checkbox" checked={onlyKey} onChange={(e) => setOnlyKey(e.target.checked)} /> hide housekeeping</label>
         <button onClick={() => setPlaying(!playing)} aria-pressed={playing}>{playing ? "Pause" : "Play"}</button>
@@ -68,7 +118,7 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
       </div>
       <div className="tracebody">
         <div className="timeline">
-          <VirtualList count={rows.length} rowHeight={ROW} height={560} scrollTo={selRow >= 0 ? selRow : undefined} render={(k) => <TimelineRow span={rows[k]!.s} total={tl.totalMs} selected={rows[k]!.i === sel} onSelect={() => setSel(rows[k]!.i)} />} />
+          <VirtualList count={rows.length} rowHeight={ROW} height={Math.max(240, (typeof innerHeight === "number" ? innerHeight : 800) - 300)} scrollTo={selRow >= 0 ? selRow : undefined} render={(k) => <TimelineRow span={rows[k]!.s} total={tl.totalMs} selected={rows[k]!.i === sel} onSelect={() => setSel(rows[k]!.i)} />} />
         </div>
         <Inspector store={store} sessionId={id} span={selSpan} records={records} tl={tl} onSelectSeq={(seq) => { const i = tl.bySeq.get(seq); if (i !== undefined) setSel(i); }} onMarked={() => void load()} />
       </div>
@@ -115,10 +165,10 @@ function Inspector({ store, sessionId, span, records, tl, onSelectSeq, onMarked 
       {span.kind === "turn" && <pre>{String(rec.data.input)}</pre>}
       {span.kind === "file" && <div>Changed <code>{String(rec.data.path)}</code> ({String(rec.data.op)}). The step that wrote it is <button className="link" onClick={() => { const callId = [...tl.spans].reverse().find((s) => s.kind === "tool" && s.seq < span.seq && !["read", "grep", "glob"].includes(s.label))?.seq; if (callId !== undefined) onSelectSeq(callId); }}>the previous write or command</button>.</div>}
       {!["tool", "llm", "turn"].includes(span.kind) && <pre>{JSON.stringify(data, null, 2)}</pre>}
-      {marks.length > 0 && <div className="marks">{marks.map((m) => <div key={m.seq} className="comment">{m.data.kind === "thumbs-up" ? "👍" : m.data.kind === "thumbs-down" ? "👎" : "📝"} {m.data.note ?? m.data.kind}</div>)}</div>}
+      {marks.length > 0 && <div className="marks">{marks.map((m) => <div key={m.seq} className="comment">{m.data.kind === "thumbs-up" ? "good · " : m.data.kind === "thumbs-down" ? "bad · " : ""}{m.data.note ?? m.data.kind}</div>)}</div>}
       <div className="markbox"><input aria-label="Note" value={note} placeholder="Add a note about this step…" onChange={(e) => setNote(e.target.value)} />
         <button onClick={() => void annotate("note")} disabled={!note.trim()}>Note</button><button onClick={() => void annotate("correction")} disabled={!note.trim()} title="What it should have done">Correction</button>
-        <button onClick={() => void annotate("thumbs-up")} aria-label="good">👍</button><button onClick={() => void annotate("thumbs-down")} aria-label="bad">👎</button></div>
+        <button onClick={() => void annotate("thumbs-up")} aria-label="good"><Thumb /></button><button onClick={() => void annotate("thumbs-down")} aria-label="bad"><Thumb down /></button></div>
       {err && <div className="notice error">{err}</div>}
     </div>
   );

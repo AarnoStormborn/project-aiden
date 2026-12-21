@@ -22,7 +22,7 @@ function setup(over: Record<string, (p: any) => any> = {}, state: Record<string,
   const handlers: Record<string, (p: any) => any> = {
     "providers.list": () => ({ providers: PROVIDERS }), "models.list": (p) => ({ provider: p.provider, models: MODELS[p.provider] ?? [] }), "git.branches": () => BRANCHES,
     "session.setModel": () => null, "session.setThinking": () => null, "session.setMode": () => null, "turn.start": () => ({ turnId: "t" }), "turn.interrupt": () => null,
-    "session.create": () => ({ sessionId: "new1" }), "session.list": () => ({ sessions: [] }), "project.list": () => ({ projects: [] }), ...over,
+    "session.create": () => ({ sessionId: "new1" }), "project.check": (p) => ({ path: p.path.replace(/\/$/, ""), state: p.path.includes("missing") ? "missing" : p.path.includes("file") ? "file" : p.path.startsWith("rel") ? "relative" : "folder" }), "project.createFolder": (p) => ({ path: p.path, state: "folder" }), "session.list": () => ({ sessions: [] }), "project.list": () => ({ projects: [] }), ...over,
   };
   const rpc: any = { calls, call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); if (!handlers[m]) throw new Error("unexpected " + m); return handlers[m](p); }), onNotify() {}, onStatus() {} };
   const store = new Store(rpc);
@@ -145,7 +145,7 @@ describe("the new-session screen", () => {
   });
   test("with the default effort off, no thinking is sent; the folder typed by path is used", async () => {
     const u = setup(); render(<NewSession store={u.store} />); await screen.findByText("Claude Haiku 5.5");
-    fireEvent.click(screen.getByLabelText("Project folder")); const p = screen.getByLabelText("Folder path"); fireEvent.change(p, { target: { value: "/tmp/other" } }); fireEvent.keyDown(p, { key: "Enter" });
+    fireEvent.click(screen.getByLabelText("Project folder")); const p = screen.getByLabelText("Folder path"); fireEvent.change(p, { target: { value: "/tmp/other" } }); await act(async () => { fireEvent.keyDown(p, { key: "Enter" }); });
     const box = screen.getByLabelText("Message"); fireEvent.change(box, { target: { value: "hi" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
     await waitFor(() => expect(u.calls.find(([m]) => m === "session.create")![1]).toEqual({ cwd: "/tmp/other", mode: "workspace", provider: "anthropic", model: "claude-haiku-5-5" }));
   });
@@ -168,5 +168,26 @@ describe("the new-session screen", () => {
   test("the sidebar's New session shows this screen (store.newSession clears the open session and can preselect a folder)", () => {
     const u = setup(); u.store.set({ currentId: "s1", view: "traces" }); u.store.newSession("/work/site"); expect(u.store.state).toMatchObject({ view: "chat", currentId: undefined, draftCwd: "/work/site" });
     render(<NewSession store={u.store} />); expect(screen.getByLabelText("Project folder").textContent).toContain("site");
+  });
+});
+
+describe("choosing a folder by typing", () => {
+  const open = async (u: ReturnType<typeof setup>) => { render(<NewSession store={u.store} />); await screen.findByText("Claude Haiku 5.5"); fireEvent.click(screen.getByLabelText("Project folder")); return screen.getByLabelText("Folder path"); };
+  test("the core's canonical path is used, so ~ and trailing slashes never reach a session as typed", async () => {
+    const u = setup({ "project.check": () => ({ path: "/home/u/proj", state: "folder" }) }); const p = await open(u);
+    fireEvent.change(p, { target: { value: "~/proj/" } }); await act(async () => { fireEvent.keyDown(p, { key: "Enter" }); }); expect(screen.getByLabelText("Project folder").textContent).toContain("proj");
+    const box = screen.getByLabelText("Message"); fireEvent.change(box, { target: { value: "hi" } }); await act(async () => { fireEvent.keyDown(box, { key: "Enter" }); });
+    await waitFor(() => expect(u.calls.find(([m]) => m === "session.create")![1].cwd).toBe("/home/u/proj"));
+  });
+  test("a folder that does not exist offers Create folder; creating it selects it", async () => {
+    const u = setup(); const p = await open(u); fireEvent.change(p, { target: { value: "/work/missing-one" } }); await act(async () => { fireEvent.keyDown(p, { key: "Enter" }); });
+    expect((await screen.findByRole("alert")).textContent).toContain("does not exist"); expect(screen.getByLabelText("Project folder").textContent).not.toContain("missing-one");
+    await act(async () => { fireEvent.click(screen.getByText("Create folder")); }); await waitFor(() => expect(u.calls).toContainEqual(["project.createFolder", { path: "/work/missing-one" }]));
+    await waitFor(() => expect(screen.getByLabelText("Project folder").textContent).toContain("missing-one"));
+  });
+  test("a file or a relative path is refused in the menu, with no create button, and the folder is left as it was", async () => {
+    const u = setup(); const p = await open(u); fireEvent.change(p, { target: { value: "/work/a-file.txt" } }); await act(async () => { fireEvent.keyDown(p, { key: "Enter" }); });
+    expect((await screen.findByRole("alert")).textContent).toContain("is a file"); expect(screen.queryByText("Create folder")).toBeNull();
+    fireEvent.change(p, { target: { value: "rel/dir" } }); await act(async () => { fireEvent.keyDown(p, { key: "Enter" }); }); expect((await screen.findByRole("alert")).textContent).toMatch(/start with \/ or ~/); expect(screen.getByLabelText("Project folder").textContent).toContain("app");
   });
 });

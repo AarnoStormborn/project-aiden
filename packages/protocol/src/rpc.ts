@@ -26,6 +26,8 @@ export const methods = {
   "trace.annotate": { params: z.object({ sessionId: z.string(), seq: z.number().int(), note: z.string().default(""), kind: z.enum(["thumbs-up", "thumbs-down", "note", "correction"]).default("note") }), result: z.null() },
   // ---- added for the app (M3 to M5); additive to v1 ----
   "hello": { params: z.object({}), result: z.object({ protocol: z.number().int(), platform: z.string(), hasKey: z.boolean(), defaults: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.enum(["ask", "workspace", "full"]) }) }) },
+  "project.check": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty"]) }) },
+  "project.createFolder": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty"]) }) },
   "project.list": { params: z.object({}), result: z.object({ projects: z.array(z.object({ id: z.string(), cwd: z.string(), sessions: z.number().int() })) }) },
   "session.setMode": { params: z.object({ sessionId: z.string(), mode: z.enum(["ask", "workspace", "full"]) }), result: z.null() },
   "approval.pending": { params: z.object({ sessionId: z.string().optional() }), result: z.object({ requests: z.array(z.unknown()) }) },
@@ -43,7 +45,7 @@ export const methods = {
   "auth.remove": { params: z.object({ provider: z.string() }), result: z.object({ removed: z.boolean() }) },
   "auth.test": { params: z.object({ provider: z.string(), model: z.string().optional() }), result: z.object({ ok: z.boolean(), model: z.string(), error: z.string().optional() }) },
   // ---- extensions, settings and git (M5); additive ----
-  "extensions.list": { params: z.object({ cwd: z.string() }), result: z.unknown() },
+  "extensions.list": { params: z.object({ cwd: z.string().optional() }), result: z.unknown() },
   "extensions.trust": { params: z.object({ cwd: z.string(), server: z.string() }), result: z.unknown() },
   "settings.get": { params: z.object({ cwd: z.string().optional() }), result: z.unknown() },
   "settings.update": { params: z.object({ scope: z.enum(["global", "project"]), cwd: z.string().optional(), patch: z.record(z.string(), z.unknown()) }), result: z.unknown() },
