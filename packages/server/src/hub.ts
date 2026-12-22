@@ -277,6 +277,12 @@ export class Hub {
         const counts = new Map<string, number>(); for (const s of listSessions(this.dataDir)) counts.set(s.projectId, (counts.get(s.projectId) ?? 0) + 1);
         return { projects: Object.entries(table).filter(([cwd]) => existsSync(cwd)).map(([cwd, id]) => ({ id, cwd, sessions: counts.get(id) ?? 0 })) };
       },
+      // Takes a folder with no sessions off the workspace list. Folders with sessions stay: their history is the user's, and deleting it is a different action.
+      "project.forget": (p) => {
+        const file = join(this.dataDir, "projects.json"); let table: Record<string, string> = {}; try { table = JSON.parse(readFileSync(file, "utf8")); } catch { return { forgotten: false }; }
+        const id = table[p.cwd]; if (!id || listSessions(this.dataDir, { projectId: id }).length > 0) return { forgotten: false };
+        delete table[p.cwd]; writeFileSync(file, JSON.stringify(table, null, 1), { mode: 0o600 }); return { forgotten: true };
+      },
       "project.check": (p) => checkFolder(p.path),
       "project.createFolder": (p) => { const c = createFolder(p.path); if (c.state !== "folder") throw new RpcError(APP.refused, folderProblem(c) ?? "could not create the folder"); return c; },
       "session.create": (p) => ({ sessionId: this.createSession(p) }),
@@ -321,7 +327,8 @@ export class Hub {
       "turn.steer": (p) => { const l = this.ensure(p.sessionId); l.session.steer(p.input); this.pushState(l); return null; },
       "turn.interrupt": (p) => {
         const l = this.ensure(p.sessionId);
-        for (const x of l.pending.values()) x.resolve({ decision: "deny" }); l.pending.clear(); // a stopped turn must not wait on a question nobody will answer
+        // a stopped turn must not wait on a question nobody will answer, and every open client must drop the card (round 8: it stayed on screen)
+        for (const [callId, x] of l.pending) { x.resolve({ decision: "deny" }); this.emit("approval.resolved", { sessionId: p.sessionId, callId, decision: "deny" }); } l.pending.clear();
         l.session.interrupt(); this.pushState(l); return null;
       },
       "approval.pending": (p) => ({ requests: [...this.live.values()].filter((l) => !p.sessionId || l.session.id === p.sessionId).flatMap((l) => [...l.pending.values()].map((x) => x.req)) }),

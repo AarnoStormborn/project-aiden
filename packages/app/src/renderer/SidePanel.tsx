@@ -54,7 +54,7 @@ export function ChangesPanel({ store, sessionId }: { store: Store; sessionId: st
     <div className="changes" data-testid="changes">
       <div className="panelhead">Changes in this session <button className="link" onClick={() => void refresh()}>refresh</button></div>
       {none && <div className="meta">Snapshots are unavailable here, so changes cannot be listed.</div>}
-      {!none && files.length === 0 && <div className="meta">No files changed yet.</div>}
+      {!none && files.length === 0 && <div className="meta panel-empty">No files changed yet.</div>}
       {files.map((f) => (
         <div key={f.path} className="changefile">
           <div className="filerow"><button className="link" onClick={() => setOpen(open === f.path ? undefined : f.path)} aria-expanded={open === f.path}><span className={`st ${f.status}`}>{name(f.status)}</span> {f.path}</button>

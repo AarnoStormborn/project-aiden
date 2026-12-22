@@ -11,7 +11,7 @@ export interface ApprovalReq { sessionId: string; callId: string; tool: string; 
 export interface Project { id: string; cwd: string; sessions: number }
 export interface LiveText { text: string; thinking: string }
 export type SettingsPage = "provider" | "appearance" | "permissions" | "data";
-export interface TracesState { q: string; openId?: string | undefined; /** The step selected in the open trace, kept so coming back finds it. */ sel?: number | undefined; group: GroupBy; sort: SortBy; errorsOnly: boolean; collapsed: string[] }
+export interface TracesState { q: string; openId?: string | undefined; /** The step selected in the open trace, kept so coming back finds it. */ sel?: number | undefined; /** which trace `sel` belongs to */ selId?: string | undefined; group: GroupBy; sort: SortBy; errorsOnly: boolean; collapsed: string[] }
 const TRACES_KEY = "aiden.traces.v1";
 /** Grouping, sort and collapsed groups are preferences, so they outlive a reload; the query and the open trace do not. */
 export function loadTracesPrefs(): Pick<TracesState, "group" | "sort" | "collapsed"> {

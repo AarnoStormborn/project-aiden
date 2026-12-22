@@ -104,3 +104,12 @@ describe("session search index", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+import { searchText } from "../src/sessions.ts";
+describe("search text covers the model and a refusal in the words people use", () => {
+  const e = (type: string, data: any) => ({ v: 1, seq: 0, ts: "2026-12-01T00:00:00Z", session_id: "s", type, data }) as any;
+  test("a session is found by its model name and by denied or declined", () => {
+    const txt = searchText([e("llm.start", { model: "claude-haiku-5-5" }), e("approval", { callId: "c", decision: "deny", decidedBy: "no-one-to-ask", rule: "ask-mode-write" })]).toLowerCase();
+    expect(txt).toContain("haiku"); expect(txt).toContain("denied"); expect(txt).toContain("declined"); expect(searchText([e("approval", { callId: "c", decision: "allow", decidedBy: "rule" })])).not.toMatch(/denied/);
+  });
+});

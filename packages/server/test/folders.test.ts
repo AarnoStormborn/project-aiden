@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -53,4 +53,9 @@ test("extensions.list without a folder is the global view: global skills and ser
   await h.call("session.create", { cwd: env.cwd }); // makes the folder an open project
   const g = await h.call("extensions.list", {}); expect(g.skills.map((s: any) => s.name)).toEqual(["gskill"]); expect(g.skills[0].source).toBe("global");
   const p = await h.call("extensions.list", { cwd: env.cwd }); expect(p.skills.map((s: any) => s.name).sort()).toEqual(["gskill", "pskill"]); await h.hub.close();
+});
+
+test.skipIf(process.getuid?.() === 0)("a folder the person cannot open is refused with its own message, not accepted and then failing every tool call", () => {
+  const d = join(home, "locked"); mkdirSync(d); chmodSync(d, 0o000);
+  try { const c = checkFolder(d, home); expect(c.state).toBe("unreadable"); expect(folderProblem(c)).toMatch(/no permission/); } finally { chmodSync(d, 0o700); }
 });

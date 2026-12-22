@@ -26,8 +26,9 @@ export const methods = {
   "trace.annotate": { params: z.object({ sessionId: z.string(), seq: z.number().int(), note: z.string().default(""), kind: z.enum(["thumbs-up", "thumbs-down", "note", "correction"]).default("note") }), result: z.null() },
   // ---- added for the app (M3 to M5); additive to v1 ----
   "hello": { params: z.object({}), result: z.object({ protocol: z.number().int(), platform: z.string(), hasKey: z.boolean(), defaults: z.object({ provider: z.string().default("anthropic"), model: z.string(), mode: z.enum(["ask", "workspace", "full"]) }) }) },
-  "project.check": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty"]) }) },
-  "project.createFolder": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty"]) }) },
+  "project.forget": { params: z.object({ cwd: z.string() }), result: z.object({ forgotten: z.boolean() }) },
+  "project.check": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty", "unreadable"]) }) },
+  "project.createFolder": { params: z.object({ path: z.string() }), result: z.object({ path: z.string(), state: z.enum(["folder", "missing", "file", "relative", "empty", "unreadable"]) }) },
   "project.list": { params: z.object({}), result: z.object({ projects: z.array(z.object({ id: z.string(), cwd: z.string(), sessions: z.number().int() })) }) },
   "session.setMode": { params: z.object({ sessionId: z.string(), mode: z.enum(["ask", "workspace", "full"]) }), result: z.null() },
   "approval.pending": { params: z.object({ sessionId: z.string().optional() }), result: z.object({ requests: z.array(z.unknown()) }) },

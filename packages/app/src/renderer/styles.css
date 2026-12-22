@@ -302,3 +302,18 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .sn.denied { color: var(--warn, #e8b45c); border-color: color-mix(in srgb, var(--warn, #e8b45c) 60%, transparent); background: color-mix(in srgb, var(--warn, #e8b45c) 14%, transparent); }
 .sn.sel, .sn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .sn:hover { border-color: var(--accent); }
 .story-react { color: var(--err, #ef7a85); font-weight: 700; } .story-sum { display: inline-flex; gap: 6px; }
+.trow.warned { background: color-mix(in srgb, var(--warn, #e8b45c) 9%, transparent); box-shadow: inset 2px 0 0 var(--warn, #e8b45c); } .trow.warned .tlabel { color: var(--warn, #e8b45c); }
+.notice.warnbox { border-color: color-mix(in srgb, var(--warn, #e8b45c) 55%, transparent); background: color-mix(in srgb, var(--warn, #e8b45c) 10%, transparent); }
+
+/* ---- round 8 fixes (Vesper) */
+.inspector .notice, .inspector pre, .inspector code { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; } .inspector pre { max-height: 240px; overflow: auto; }
+.ipills { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.sessions + .empty, .empty { text-align: center; padding: 48px 16px; font-size: 14px; } .empty .link { font-size: 13px; }
+.panel-empty { padding: 12px 16px; } .nosess { padding: 2px 12px 6px 34px; } .nosess .link { margin-left: 8px; font-size: 12px; }
+.nv .meta.pad { padding-left: 12px; }
+.cx-banner.warn, .cx-warn { color: var(--text); background: color-mix(in srgb, var(--warn, #e8b45c) 14%, var(--panel)); }
+.settings.withrail { grid-template-columns: 200px minmax(0, 720px); }
+.ap-custom summary { color: var(--text); cursor: pointer; padding: 6px 0; }
+/* Extras sections use the same card as Settings */
+.settings:not(.withrail) > section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 18px 20px; margin-bottom: 16px; max-width: 720px; }
+.settings:not(.withrail) > section > h3 { margin-top: 0; }

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { dayBucket, groupHits, sortHits, type Hit } from "../src/renderer/traceGroups.ts";
 import { Traces } from "../src/renderer/Traces.tsx";
 import { Store } from "../src/renderer/store.ts";
-import { buildStory, buildTimeline } from "../src/shared/spans.ts";
+import { buildStory, buildTimeline, looksFailed } from "../src/shared/spans.ts";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 const H = (id: string, cwd: string, updated: string, over: Partial<Hit> = {}): Hit => ({ id, title: `task ${id}`, cwd, model: "claude-haiku-5-5", updated, turns: 1, costUsd: 0.001, errors: 0, status: "done", ...over });
@@ -119,5 +119,21 @@ describe("story strip", () => {
     const recs = records.map((r) => (r.seq === 5 ? rec(5, "tool.end", { callId: "a", durationMs: 1 }) : r)); recs.splice(5, 0, rec(5, "approval", { callId: "a", decision: "deny", decidedBy: "no-one-to-ask", rule: "ask-mode-write" })); recs.forEach((r, i) => { r.seq = i; });
     const rpc: any = { call: vi.fn(async (m: string) => (m === "trace.events" ? { events: recs } : { hits: [], total: 0 })), onNotify() {}, onStatus() {} }; const s = new Store(rpc); s.set({ connected: true }); s.setTraces({ openId: "s" });
     render(<Traces store={s} />); const strip = await screen.findByTestId("story-strip"); expect(within(strip).getByText("1 declined")).toBeTruthy(); fireEvent.click(within(strip).getByText("edit")); expect(screen.getByTestId("inspector")).toBeTruthy();
+  });
+});
+
+describe("a command that exits 0 but reads like a failure", () => {
+  const rec = (seq: number, type: string, data: any, x?: any) => ({ seq, ts: new Date(Date.UTC(2026, 11, 21, 10, 0, seq)).toISOString(), type, data, session_id: "w", ...(x ? { x } : {}) });
+  test("looksFailed flags an echoed non-zero exit and common error text, and leaves clean output alone", () => {
+    expect(looksFailed("python: command not found\nexit=127\n[exit code 0]")).toMatch(/exit 127/); expect(looksFailed("Traceback (most recent call last):\n  x")).toMatch(/error message/);
+    expect(looksFailed("ok\nexit=0\n[exit code 0]")).toBeUndefined(); expect(looksFailed("all good")).toBeUndefined(); expect(looksFailed(undefined)).toBeUndefined();
+  });
+  test("such a step is marked as suspect, the outcome says it, and the error count stays honest", () => {
+    const tl = buildTimeline([rec(0, "turn.start", { input: "t" }), rec(1, "tool.start", { callId: "a", name: "bash", args: { command: "python x.py; echo exit=$?" } }), rec(2, "tool.end", { callId: "a", durationMs: 1 }, { output: "python: command not found\nexit=127\n[exit code 0]" }), rec(3, "turn.end", { status: "done" })] as any);
+    expect(tl.spans.find((s) => s.kind === "tool")!.warn).toMatch(/exit 127/); expect(tl.errors).toHaveLength(0);
+  });
+  test("selection belongs to its own trace: reopening the same trace finds it, opening another does not", async () => {
+    const s = new Store({ call: vi.fn(async () => ({ events: [], hits: [], total: 0 })), onNotify() {}, onStatus() {} } as any); s.setTraces({ openId: "a", sel: 4, selId: "a" });
+    expect(s.state.traces.selId).toBe("a"); s.setTraces({ openId: "b" }); expect(s.state.traces.selId === "b").toBe(false);
   });
 });

@@ -202,13 +202,13 @@ function FolderPicker({ store, cwd, onPick }: { store: Store; cwd: string | unde
     if (!issue) return; setWorking(true);
     try { const r = await store.rpc.call("project.createFolder", { path: issue.path }); onPick(r.path); close(); } catch (e) { store.error((e as Error).message); } finally { setWorking(false); }
   };
-  const note = issue && ({ missing: `${issue.path} does not exist.`, file: `${issue.path} is a file, not a folder.`, relative: "Use a full path: start with / or ~.", empty: "" } as Record<string, string>)[issue.state];
+  const note = issue && ({ missing: `${issue.path} does not exist.`, file: `${issue.path} is a file, not a folder.`, unreadable: `${issue.path} cannot be opened: no permission to read it.`, relative: "Use a full path: start with / or ~.", empty: "" } as Record<string, string>)[issue.state];
   const wanted = useStore(store, (s) => s.folderMenuWanted); const opened = useCallback(() => store.set({ folderMenuWanted: false }), [store]);
   return <PopButton openNow={wanted} onOpened={opened} ariaLabel="Project folder" title={cwd ?? "Choose a folder"} narrow label={<><Ic n="folder" />{cwd ? base(cwd) : "Choose a folder"}<Chev /></>} content={(close) => (
     <>
       <div className="cx-list">{projects.map((p) => <button key={p.id} className="cx-opt" onClick={() => { onPick(p.cwd); close(); }}><Ic n="check" cls={`ck ${p.cwd === cwd ? "" : "hide"}`} /><span className="t"><b>{base(p.cwd)}</b><small className="mono">{p.cwd}</small></span></button>)}
         {projects.length === 0 && <div className="cx-note">No folders yet. Open one below.</div>}</div>
-      <div className="cx-pop-h" style={{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><input autoFocus placeholder="/path/to/folder or ~/folder" aria-label="Folder path" autoComplete="off" value={path} onChange={(e) => { setPath(e.target.value); setIssue(undefined); }} onKeyDown={(e) => { if (e.key === "Enter") void use(close); }} /></div>
+      <div className="cx-pop-h" style={{ borderTop: "1px solid var(--line)", borderBottom: 0 }}><input autoFocus ref={(el) => { if (el) setTimeout(() => el.focus(), 0); }} placeholder="/path/to/folder or ~/folder" aria-label="Folder path" autoComplete="off" value={path} onChange={(e) => { setPath(e.target.value); setIssue(undefined); }} onKeyDown={(e) => { if (e.key === "Enter") void use(close); }} /></div>
       {note && <div className="cx-banner red" role="alert">{note}{issue?.state === "missing" && <button className="cx-inline" disabled={working} onClick={() => void create(close)}>Create folder</button>}</div>}
       <div className="cx-pop-f">
         {(window as any).aiden?.pickFolder && <button onClick={async () => { const p = await (window as any).aiden.pickFolder(); if (p) { onPick(p); close(); } }}>Browse…</button>}

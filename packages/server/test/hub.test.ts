@@ -95,7 +95,9 @@ describe("approvals", () => {
     await h.waitFor(() => h.notes.some((n) => n.method === "approval.request"));
     await h.call("turn.interrupt", { sessionId });
     await h.waitFor(() => h.notes.some((n) => n.params?.type === "turn.end"));
-    expect((await h.call("approval.pending", {})).requests).toEqual([]); expect(existsSync(join(env.cwd, "x.txt"))).toBe(false); await h.hub.close();
+    expect((await h.call("approval.pending", {})).requests).toEqual([]); expect(existsSync(join(env.cwd, "x.txt"))).toBe(false);
+    expect(h.notes.filter((n) => n.method === "approval.resolved")).toHaveLength(1); // clients drop the card too (round 8: it stayed on screen)
+    await h.hub.close();
   });
   test("'for the project' is remembered on disk and skips the question in a new hub; 'once' is not remembered (acceptance 2)", async () => {
     const env = makeEnv(); const a = makeHub(env, [write("a.txt", "1"), textReply("a"), write("b.txt", "2"), textReply("b")]);
@@ -212,5 +214,14 @@ describe("trace search, model context and marks", () => {
     const { sessionId } = await h.call("session.create", { cwd: env.cwd }); await h.call("turn.start", { sessionId, input: "x" }); await h.waitFor(() => h.notes.some((n) => n.params?.type === "turn.end"));
     await h.call("trace.annotate", { sessionId, seq: 2, kind: "thumbs-down", note: "too long" });
     const mark = (await h.call("trace.events", { sessionId })).events.find((e: any) => e.type === "mark"); expect(mark.data).toMatchObject({ kind: "thumbs-down", targetSeq: 2, note: "too long" }); await h.hub.close();
+  });
+  test("a workspace with no sessions can be removed from the list; one with sessions stays", async () => {
+    const env = makeEnv(); const h = makeHub(env, [textReply("hi")]); const other = join(env.root, "empty"); mkdirSync(other);
+    await h.call("session.create", { cwd: env.cwd }); await h.call("session.create", { cwd: other });
+    expect((await h.call("project.list")).projects).toHaveLength(2);
+    expect(await h.call("project.forget", { cwd: env.cwd })).toEqual({ forgotten: false }); // it has a session
+    const { projectIdFor } = await import("@aiden/core"); const bare = join(env.root, "bare"); mkdirSync(bare); projectIdFor(env.dataDir, bare);
+    expect((await h.call("project.list")).projects.some((x: any) => x.cwd === bare)).toBe(true); expect(await h.call("project.forget", { cwd: bare })).toEqual({ forgotten: true }); expect((await h.call("project.list")).projects.some((x: any) => x.cwd === bare)).toBe(false);
+    await h.hub.close();
   });
 });

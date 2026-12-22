@@ -61,6 +61,9 @@ export function searchText(records: Envelope[]): string {
     switch (r.type) {
       case "turn.start": parts.push(String(d.input ?? "")); break;
       case "turn.end": if (d.message) parts.push(String(d.message)); break;
+      // the model name and the words people use for a refusal, so "haiku" and "denied" find sessions (round 8)
+      case "llm.start": if (d.model) parts.push(String(d.model)); break;
+      case "approval": if (d.decision === "deny") parts.push(`denied declined ${d.rule ?? ""} ${d.decidedBy ?? ""}`); break;
       case "tool.start": parts.push(`${d.name} ${typeof d.args === "object" ? Object.values(d.args ?? {}).filter((v) => typeof v === "string").map((v) => (v as string).slice(0, 300)).join(" ") : ""}`); break;
       case "tool.end": if (d.error) parts.push(String(d.error).slice(0, 300)); break;
       case "llm.error": parts.push(String(d.message ?? "").slice(0, 300)); break;

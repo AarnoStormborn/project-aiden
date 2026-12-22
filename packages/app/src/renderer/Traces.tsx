@@ -11,7 +11,7 @@ import { VirtualList } from "./VirtualList.tsx";
 /** Where the page is lives in the store, so leaving for Settings and coming back finds the same list and the same open trace. */
 export function Traces({ store }: { store: Store }) {
   const openId = useStore(store, (s) => s.traces.openId);
-  return <div className="traces">{openId ? <TraceView store={store} id={openId} onBack={() => store.setTraces({ openId: undefined })} /> : <SessionList store={store} onOpen={(id) => store.setTraces({ openId: id, sel: undefined })} />}</div>;
+  return <div className="traces">{openId ? <TraceView store={store} id={openId} onBack={() => store.setTraces({ openId: undefined })} /> : <SessionList store={store} onOpen={(id) => store.setTraces({ openId: id })} />}</div>;
 }
 
 /** Wraps the part of a line that matched the search in <mark>, so it is clear why a session was found. */
@@ -88,7 +88,7 @@ function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => 
             ...(shut ? [] : g.rows.map(row)),
           ];
         })}</tbody></table>
-      {loaded && hits.length === 0 && <div className="meta pad" role="status">{q || errorsOnly ? <>No session matches{q ? ` “${q}”` : ""}. <button className="link" onClick={() => store.setTraces({ q: "", errorsOnly: false })}>Clear the search</button></> : <>No traces yet. Run a session and its steps will appear here. <button className="link" onClick={() => store.newSession()}>New session</button></>}</div>}
+      {loaded && hits.length === 0 && <div className="meta pad empty" role="status">{q || errorsOnly ? <>No session matches{q ? ` “${q}”` : ""}. <button className="link" onClick={() => store.setTraces({ q: "", errorsOnly: false })}>Clear the search</button></> : <>No traces yet. Run a session and its steps will appear here. <button className="link" onClick={() => store.newSession()}>New session</button></>}</div>}
     </div>
   );
 }
@@ -97,8 +97,8 @@ const ICON: Record<string, string> = { turn: "▣", llm: "✦", tool: "⚙", app
 export const ROW = 26;
 
 export function TraceView({ store, id, onBack }: { store: Store; id: string; onBack: () => void }) {
-  const [records, setRecords] = useState<Rec[]>(); const [sel, setSelState] = useState<number | undefined>(() => store.state.traces.sel); const [shut, setShut] = useState<Set<number>>(new Set());
-  const setSel = (v: number | undefined | ((c: number | undefined) => number | undefined)) => setSelState((c) => { const n = typeof v === "function" ? v(c) : v; store.setTraces({ sel: n }); return n; }); const [loadMs, setLoadMs] = useState<number>(); const [playing, setPlaying] = useState(false);
+  const [records, setRecords] = useState<Rec[]>(); const [sel, setSelState] = useState<number | undefined>(() => (store.state.traces.selId === id ? store.state.traces.sel : undefined)); const [shut, setShut] = useState<Set<number>>(new Set());
+  const setSel = (v: number | undefined | ((c: number | undefined) => number | undefined)) => setSelState((c) => { const n = typeof v === "function" ? v(c) : v; store.setTraces({ sel: n, selId: id }); return n; }); const [loadMs, setLoadMs] = useState<number>(); const [playing, setPlaying] = useState(false);
   const [onlyKey, setOnlyKey] = useState(true); const connected = useStore(store, (s) => s.connected);
   const load = useCallback(async () => { const t0 = performance.now(); try { const r = await store.rpc.call("trace.events", { sessionId: id, expand: true }); setRecords(r.events); setLoadMs(performance.now() - t0); } catch (e) { store.error((e as Error).message); } }, [store, id]);
   useEffect(() => { if (connected) void load(); }, [load, connected]);
@@ -116,7 +116,7 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
         <button className="link" onClick={onBack}>← all sessions</button>
         <span className="meta" title="Active time adds up the turns. Elapsed runs from the first record to the last, and includes time spent waiting or idle.">{records.length} records · {secs(tl.spans.filter((s) => s.kind === "turn").reduce((a, s) => a + s.durMs, 0))} active · {secs(tl.totalMs)} elapsed</span>
         <span className="spacer" />
-        <label className="meta"><input type="checkbox" aria-label="Hide internal steps" checked={onlyKey} onChange={(e) => setOnlyKey(e.target.checked)} /> Hide internal steps</label>
+        <label className="meta"><input type="checkbox" aria-label="Hide internal steps" checked={onlyKey} onChange={(e) => setOnlyKey(e.target.checked)} /> Internal steps hidden</label>
         <button onClick={() => setPlaying(!playing)} aria-pressed={playing}>{playing ? "Pause" : "Play"}</button>
         <button onClick={() => move(-1)} aria-label="Previous step">‹</button><button onClick={() => move(1)} aria-label="Next step">›</button>
         <button onClick={goError} disabled={tl.errors.length === 0} title="Jump to the next error (e)">{tl.errors.length ? `Next error (${tl.errors.length})` : "No errors"}</button>
@@ -138,8 +138,8 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
 export function TimelineRow({ span: s, total, selected, onSelect, shut, onToggle }: { span: Span; total: number; selected: boolean; onSelect: () => void; shut?: boolean; onToggle?: () => void }) {
   const left = total ? (s.startMs / total) * 100 : 0; const width = total ? Math.max(0.4, (s.durMs / total) * 100) : 0.4;
   return (
-    <button className={`trow ${s.status} ${s.kind} ${selected ? "sel" : ""}`} onClick={onSelect} data-testid="trace-span" data-seq={s.seq} aria-pressed={selected}>
-      <span className="ticon" aria-hidden>{s.kind === "turn" && onToggle ? <span role="button" tabIndex={-1} className="tchev" aria-label={shut ? "Show this turn's steps" : "Hide this turn's steps"} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{shut ? "▸" : "▾"}</span> : ICON[s.kind]}</span><span className="tlabel">{s.label}</span><span className="tdetail">{s.kind === "llm" ? <span className="muted-model">{s.detail.replace(/^claude-/, "").replace(/\s+\d+ tokens\s*$/, "")}</span> : s.detail}</span>
+    <button className={`trow ${s.status} ${s.kind}${s.warn ? " warned" : ""} ${selected ? "sel" : ""}`} onClick={onSelect} data-testid="trace-span" data-seq={s.seq} aria-pressed={selected}>
+      <span className="ticon" aria-hidden>{s.kind === "turn" && onToggle ? <span role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onToggle(); } }} className="tchev" aria-label={shut ? "Show this turn's steps" : "Hide this turn's steps"} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{shut ? "▸" : "▾"}</span> : ICON[s.kind]}</span><span className="tlabel">{s.label}</span><span className="tdetail">{s.kind === "llm" ? <span className="muted-model">{s.detail.replace(/^claude-/, "").replace(/\s+\d+ tokens\s*$/, "")}</span> : s.detail}</span>
       <span className="tpills">{s.kind === "llm" && s.tokens !== undefined && <span className="tp acc" title={`${s.tokens} tokens in, out and cached together`}>{tokens(s.tokens)} tok</span>}{s.kind === "llm" && s.costUsd !== undefined && <span className="tp cost" title="Cost of this model call">{money(s.costUsd)}</span>}</span>
       <span className="tbar"><span className={`bar ${s.status}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /></span>
       <span className="tdur">{s.kind === "turn" || s.kind === "llm" || s.kind === "tool" ? secs(s.durMs) : ""}</span>
@@ -164,11 +164,12 @@ function Inspector({ store, sessionId, span, records, tl, onSelectSeq, onMarked 
   return (
     <div className="inspector" data-testid="inspector">
       <div className="panelhead">{span.kind} · {span.label} <span className="meta">step {span.seq}{span.endSeq !== span.seq ? `–${span.endSeq}` : ""} · {rec.ts}</span></div>
+      {span.warn && <div className="notice warnbox" data-testid="warn-note">{span.warn} Check the output below.</div>}
       {span.status === "error" && <div className="notice error">This step failed.{end?.data.error ? <> <code>{String(end.data.error).slice(0, 300)}</code></> : null}</div>}
       {span.kind === "tool" && <><div className="meta">arguments</div><pre>{JSON.stringify(rec.data.args, null, 2)}</pre>{end?.x?.output !== undefined && String(end.x.output) !== String(end?.data.error ?? "\u0000") && <><div className="meta">result{end.data.truncated ? " (shortened for the model; the full output is in the trace)" : ""}</div><pre>{end.x.output}{end.x.outputTruncated ? "\n… (shortened here)" : ""}</pre></>}{end && <div className="meta">{secs(end.data.durationMs ?? 0)}{end.data.exitCode !== undefined ? ` · exit ${end.data.exitCode}` : ""}</div>}</>}
       {span.kind === "llm" && <>
         {end?.x?.content?.map((b: any, i: number) => b.type === "text" ? <pre key={i}>{b.text}</pre> : b.type === "thinking" ? <details key={i}><summary>thinking</summary><pre>{b.text}</pre></details> : <div key={i} className="meta">called {b.name}</div>)}
-        {end && <div className="meta">in {end.data.usage?.input ?? 0} · cached {end.data.usage?.cacheRead ?? 0} · out {end.data.usage?.output ?? 0} · {money(end.data.cost?.total ?? 0)} · first token {end.data.ttftMs !== undefined ? secs(end.data.ttftMs) : "n/a"} · {end.data.finishReason}</div>}
+        {end && <div className="ipills"><span className="tp">in {end.data.usage?.input ?? 0}</span><span className="tp">cached {end.data.usage?.cacheRead ?? 0}</span><span className="tp acc">out {end.data.usage?.output ?? 0}</span><span className="tp">{money(end.data.cost?.total ?? 0)}</span>{end.data.ttftMs !== undefined && <span className="tp">first token {secs(end.data.ttftMs)}</span>}{end.data.finishReason && <span className="tp">{String(end.data.finishReason)}</span>}</div>}
         {!ctx ? <button onClick={() => void showContext()}>What the model saw</button> : <ContextView ctx={ctx} />}
       </>}
       {span.kind === "turn" && <pre>{String(rec.data.input)}</pre>}
@@ -234,23 +235,24 @@ function FileCard({ rec, span, tl, records, onSelectSeq }: { rec: Rec; span: Spa
 function Summary({ store, id, records, tl, onSelect, goError }: { store: Store; id: string; records: Rec[]; tl: Timeline; onSelect: (seq: number) => void; goError: () => void }) {
   const turns = tl.spans.filter((s) => s.kind === "turn"); const task = String(records.find((r) => r.type === "turn.start")?.data.input ?? "");
   const last = [...records].reverse().find((r) => r.type === "llm.end" && (r as any).x?.content?.some((b: any) => b.type === "text"));
-  const answer = last ? ((last as any).x.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join(" ").replace(/\s+/g, " ").trim() : "";
-  const denied = tl.spans.filter((s) => s.kind === "approval" && s.label === "declined").length; const errors = tl.errors.length;
-  const lastStatus = turns.at(-1)?.status; const outcome = lastStatus === "running" ? "running" : errors > 0 ? "with errors" : lastStatus === "info" ? "stopped" : "done";
+  const answer = last ? ((last as any).x.content as any[]).filter((b) => b.type === "text").map((b) => b.text).join(" ").replace(/[*_`#>]+/g, "").replace(/\s+/g, " ").trim() : ""; // the preview is plain text: markdown marks would show as stray symbols
+  const denied = tl.spans.filter((s) => s.kind === "approval" && s.label === "declined").length; const errors = tl.errors.length; const warned = tl.spans.filter((s) => s.warn).length;
+  const lastStatus = turns.at(-1)?.status; const outcome = lastStatus === "running" ? "running" : errors > 0 ? "with errors" : warned > 0 ? "looks failed" : lastStatus === "info" ? "stopped" : "done";
   const active = turns.reduce((a, s) => a + s.durMs, 0); const models = [...new Set(records.filter((r) => r.type === "llm.start").map((r) => String(r.data.model ?? "").replace(/^claude-/, "")))].filter(Boolean);
   const files = [...new Map(tl.files.map((f) => [f.path, f])).values()];
   return (
     <div className="summary" data-testid="trace-summary">
       <div className="sum-task"><div className="sum-title" title={task}>{task || "(no task)"}</div>{answer && <div className="sum-answer" title={answer}>{answer.slice(0, 260)}{answer.length > 260 ? "…" : ""}</div>}</div>
       <div className="sum-tiles">
-        <div><small>Outcome</small><span className={`pill ${outcome === "done" ? "done" : outcome === "with errors" ? "warn" : outcome === "running" ? "running" : ""}`}>{outcome}</span></div>
+        <div><small>Outcome</small><span className={`pill ${outcome === "done" ? "done" : outcome === "with errors" || outcome === "looks failed" ? "warn" : outcome === "running" ? "running" : ""}`}>{outcome}</span></div>
         <div><small>Active time</small><b>{secs(active)}</b></div><div><small>Cost</small><b>{money(tl.totalCostUsd)}</b></div>
         <div title="input, output and cached tokens added together"><small>Tokens</small><b>{tokens(tl.totalTokens)}</b></div><div><small>Turns</small><b>{turns.length}</b></div><div><small>Steps</small><b>{records.length}</b></div>
         {models.length > 0 && <div><small>Model</small><b>{models.join(", ")}</b></div>}
         {errors > 0 && <div><small>Errors</small><button className="link bad" onClick={goError} title="Jump to the first error">{errors}</button></div>}
+        {warned > 0 && <div><small>Suspect</small><b title="Steps that returned 0 but whose output reads like a failure">{warned}</b></div>}
         {denied > 0 && <div><small>Declined</small><b>{denied}</b></div>}
         {files.length > 0 && <div className="sum-files"><small>Files changed</small><span>{files.map((f) => <button key={f.path} className="link" onClick={() => onSelect(f.seq)} title="Jump to the change">{base(f.path)}</button>)}</span></div>}
-        <div className="sum-ids"><CopyButton text={id} label="Copy the session id" /><button className="link" onClick={() => void store.open(id)}>Open in chat</button></div>
+        <div className="sum-ids"><CopyButton text={id} label="Copy the session id" /></div>
       </div>
     </div>
   );

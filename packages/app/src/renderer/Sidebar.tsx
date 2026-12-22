@@ -55,7 +55,7 @@ export function Sidebar({ store }: { store: Store }) {
         {wsOpen && [...byProject].map(([cwd, rows]) => (
           <div key={cwd} className="project">
             <div className="projname" title={cwd}><span className="pn"><Ic n="folder" />{base(cwd)}</span><button className="link plus" aria-label={`New session in ${base(cwd)}`} title={`New session in ${base(cwd)}`} onClick={() => store.newSession(cwd)}>＋</button></div>
-            {rows.length === 0 && <div className="meta pad nosess">No sessions yet</div>}
+            {rows.length === 0 && <div className="meta pad nosess">No sessions yet <button className="link" onClick={() => void store.rpc.call("project.forget", { cwd }).then(() => store.refreshSessions())} title="Remove this folder from the list (nothing is deleted)">Remove</button></div>}
             {rows.map((s) => (
               <button key={s.id} className={`sess ${s.id === currentId && view === "chat" ? "current" : ""}`} onClick={() => void store.open(s.id)} data-testid="session-row" title={s.title}>
                 {dot(s)}<span className="stitle">{s.title}</span><span className="smeta">{ago(s.updated)} · {money(s.costUsd)}</span>
