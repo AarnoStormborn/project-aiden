@@ -48,10 +48,10 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
 
 /** Streamed text is revealed at a steady pace, never faster than MAX_CPS characters a second (the owner asked for an upper bound, none below).
  *  Speed follows the backlog (a quarter second's worth) so a trickle reads like typing and a burst is spread out rather than dumped.
- *  MAX_CPS is a guess at a comfortable reading-while-streaming pace (about 16 words a second); MIN_CPS only stops the last characters
+ *  MAX_CPS is a guess at a comfortable reading-while-streaming pace (about 40 words a second); MIN_CPS only stops the last characters
  *  from taking forever. If the new text extends what is already shown (the live text becomes the final answer), the reveal carries on
  *  from where it was; text replaced by something different restarts at the common start. Opening a session starts fully shown: no replay. */
-export const MAX_CPS = 80, MIN_CPS = 12;
+export const MAX_CPS = 200, MIN_CPS = 12;
 export function useSmoothText(target: string, enabled = true): string {
   const [, redraw] = useState(0); const ref = useRef({ shown: target.length, last: target, t: 0 }); const s = ref.current;
   if (s.last !== target) { const m = Math.min(s.last.length, target.length); let i = 0; while (i < m && s.last.charCodeAt(i) === target.charCodeAt(i)) i++; s.shown = Math.min(s.shown, i); s.last = target; }

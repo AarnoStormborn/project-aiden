@@ -138,7 +138,7 @@ export function ApprovalCard({ a, store }: { a: ApprovalReq; store: Store }) {
 export function ChatPane({ store }: { store: Store }): ReactNode {
   const id = useStore(store, (s) => s.currentId); const chats = useStore(store, (s) => s.chats); const approvals = useStore(store, (s) => s.approvals);
   const panelOpen = useStore(store, (s) => s.panelOpen); const liveAll = useStore(store, (s) => s.live); const state = useStore(store, (s) => (id ? s.states[id] : undefined));
-  const box = useRef<HTMLDivElement>(null); const stick = useRef(true); const chat = store.chatOf(id); void chats;
+  const box = useRef<HTMLDivElement>(null); const stick = useRef(true); const lastTop = useRef(0); const chat = store.chatOf(id); void chats;
   const loaded = !!(id && chats[id]);
   const running = chat.turns.some((x) => x.status === "running");
   // Follow the end of the conversation while it grows, unless the person has scrolled up to read: then leave them where they are.
@@ -146,7 +146,7 @@ export function ChatPane({ store }: { store: Store }): ReactNode {
   useEffect(() => {
     const e = box.current; if (!e) return; let raf = 0;
     // keeps following while the answer is still being revealed after the turn has ended, not only while it runs
-    const tick = () => { if (stick.current && e.scrollTop + e.clientHeight < e.scrollHeight - 1) e.scrollTop = e.scrollHeight; raf = requestAnimationFrame(tick); };
+    const tick = () => { if (stick.current && e.scrollTop + e.clientHeight < e.scrollHeight - 1) { e.scrollTop = e.scrollHeight; lastTop.current = e.scrollTop; } raf = requestAnimationFrame(tick); };
     tick(); return () => cancelAnimationFrame(raf);
   }, [running, chat.lastSeq, approvals.length, id]);
   if (!id) return <NewSession store={store} />;
@@ -154,7 +154,11 @@ export function ChatPane({ store }: { store: Store }): ReactNode {
   return (
     <div className="chat">
       <header className="chathead"><strong data-testid="cwd" title={chat.cwd || state?.cwd}>{midTruncate(chat.cwd || state?.cwd || "")}</strong><span className="spacer" /><button className="chip-btn" aria-pressed={panelOpen} aria-label="Toggle the changes panel" title={panelOpen ? "Hide the changes panel" : "Show the changes panel"} onClick={() => store.set({ panelOpen: !panelOpen })}>{panelOpen ? "Hide panel" : "Panel"}</button></header>
-      <div className="messages" data-testid="messages" ref={box} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+      <div className="messages" data-testid="messages" ref={box} // Leaving the bottom is the reader\'s choice and wins at once: any upward wheel or drag stops the follow before the next frame can pull the view back
+        // (round 10: with the follow loop running all the time, small upward steps were undone every frame and the chat could not be scrolled up).
+        onWheel={(e) => { if (e.deltaY < 0) stick.current = false; }} onTouchMove={() => { stick.current = false; }}
+        // resume only when really back at the end: a wider margin pulled small upward steps back
+        onScroll={(e) => { const el = e.currentTarget; const up = el.scrollTop < lastTop.current - 2; lastTop.current = el.scrollTop; if (up) stick.current = false; else if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) stick.current = true; }}>
         {chat.turns.length === 0 && <div className="hint">{loaded ? "Ask a question or describe a task." : "Loading the conversation…"}</div>}
         {chat.turns.map((t) => <TurnView key={t.id} turn={t} store={store} sessionId={id} {...(t.status === "running" && liveAll[id] ? { live: liveAll[id] } : {})} />)}
         {mine.map((a) => <ApprovalCard key={a.callId} a={a} store={store} />)}

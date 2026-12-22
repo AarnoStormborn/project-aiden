@@ -133,3 +133,18 @@ describe("the file viewer says when it shows only part of a file", () => {
     expect(screen.getByTestId("viewer").querySelectorAll(".code > div").length).toBe(2000);
   });
 });
+
+describe("the chat can be scrolled up while it follows the end", () => {
+  test("scrolling up stops the follow at once, and reaching the bottom again resumes it", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    const store = new Store({ call: async () => ({}), onNotify() {}, onStatus() {} } as any); store.set({ currentId: "s", chats: { s: { ...fromRecords([{ seq: 0, type: "turn.start", ts: "2026-12-22T00:00:00Z", session_id: "s", data: { input: "x" } } as any]) } } as any });
+    const { container } = render(<ChatPane store={store} />); const box = container.querySelector(".messages") as HTMLDivElement;
+    Object.defineProperty(box, "scrollHeight", { configurable: true, value: 2000 }); Object.defineProperty(box, "clientHeight", { configurable: true, value: 500 }); let top = 1500; Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v) => { top = v; } });
+    fireEvent.wheel(box, { deltaY: -40 }); top = 1460; fireEvent.scroll(box);
+    for (let i = 0; i < 5; i++) await act(async () => { vi.advanceTimersByTime(17); }); expect(top).toBe(1460); // not pulled back
+    top = 1500; fireEvent.scroll(box); // back at the very end (2000 - 500)
+    Object.defineProperty(box, "scrollHeight", { configurable: true, value: 2300 }); // new content arrives
+    for (let i = 0; i < 3; i++) await act(async () => { vi.advanceTimersByTime(17); }); expect(top).toBe(2300);
+    vi.useRealTimers();
+  });
+});
