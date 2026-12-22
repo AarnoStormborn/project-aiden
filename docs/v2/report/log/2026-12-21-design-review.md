@@ -21,3 +21,10 @@ Full write-up with the conversations: `docs/v2/report/design-review.html`.
 - Providers and keys is three cards: Provider (with the key state as a pill), API key (full-width field with Save, then Test and Remove on their own row), Model (filter, picker, default button). More space between cards and inside them.
 - Other pages sit in the same card style. Below 900px the rail becomes a row of buttons.
 - Open: the provider list is still a plain select (no search or master-detail list); scroll position is not kept per page.
+
+## Traces with real data
+
+- Seeded `~/aiden-demo/` (outside the repo): 4 workspaces, 10 real Haiku sessions (edits, a failing command, a missing file, an Ask-mode denial, multi-turn), about half a cent. Open it with `AIDEN_HOME=~/aiden-demo/home pnpm --filter @aiden/app desktop`.
+- Both reviewers walked 10 traces. Rook's checks that held: search found file names, commands, error text and tool names with the right highlight; empty groups vanished; all four sorts ordered rows correctly; totals matched the sidebar and chat footers.
+- Built: a summary strip on every trace (task, final answer, outcome, active time, cost, tokens, turns, steps, model, errors, declined, changed files, copy id, open in chat); groups now follow the sort (cost puts the dearest project first); "with errors" status instead of "done" when steps failed; turn rows collapse; selected step survives leaving the page; readable cards for approval (names the rule, shows the command) and file steps (old and new text from the edit, copy path) with a "Raw record" fold; error message shown once; timestamp on hover.
+- Open: failed commands hidden by `; echo exit=$?` still show green; URL hash for reload; export; search by model or "denied"; kind filters; per-turn bar axis.

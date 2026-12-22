@@ -24,5 +24,8 @@ export function groupHits(hits: Hit[], by: GroupBy, sort: SortBy, now = new Date
     g.rows.push(h); g.cost += h.costUsd; g.errors += h.errors; g.turns += h.turns; if (h.updated > g.updated) g.updated = h.updated;
   }
   const groups = [...map.values()];
-  return by === "day" ? groups.sort((a, b) => DAY_ORDER.indexOf(a.key) - DAY_ORDER.indexOf(b.key)) : groups.sort((a, b) => b.updated.localeCompare(a.updated));
+  if (by === "day") return groups.sort((a, b) => DAY_ORDER.indexOf(a.key) - DAY_ORDER.indexOf(b.key));
+  // Groups follow the same sort as the rows, using their totals, so sorting by cost puts the dearest project first.
+  const weight: Record<SortBy, (g: Group) => number> = { updated: () => 0, cost: (g) => g.cost, errors: (g) => g.errors, turns: (g) => g.turns };
+  return groups.sort((a, b) => weight[sort](b) - weight[sort](a) || b.updated.localeCompare(a.updated));
 }

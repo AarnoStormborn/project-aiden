@@ -61,3 +61,45 @@ describe("traces page", () => {
     fireEvent.keyDown(screen.getByLabelText("Search sessions"), { key: "ArrowDown" }); expect(document.activeElement?.hasAttribute("data-nav")).toBe(true);
   });
 });
+
+describe("group order follows the sort", () => {
+  test("sorting by cost puts the dearest project first, by errors the one with most errors", () => {
+    const hs = [H("a", "/w/cheap", "2026-12-21T09:00:00", { costUsd: 0.001 }), H("b", "/w/dear", "2026-12-20T09:00:00", { costUsd: 0.9, errors: 3 }), H("c", "/w/mid", "2026-12-21T10:00:00", { costUsd: 0.1 })];
+    expect(groupHits(hs, "project", "cost", NOW).map((g) => g.title)).toEqual(["dear", "mid", "cheap"]); expect(groupHits(hs, "project", "errors", NOW)[0]!.title).toBe("dear"); expect(groupHits(hs, "project", "updated", NOW)[0]!.title).toBe("mid");
+  });
+});
+
+describe("one trace", () => {
+  const t = (n: number) => new Date(Date.UTC(2026, 11, 21, 10, 0, n)).toISOString();
+  const rec = (seq: number, type: string, data: any, x?: any) => ({ seq, ts: t(seq), type, data, session_id: "s1", ...(x ? { x } : {}) });
+  const records = [
+    rec(0, "session.start", { cwd: "/w/app" }), rec(1, "turn.start", { input: "fix add() in calc.py" }),
+    rec(2, "llm.start", { model: "claude-haiku-5-5", attempt: 1 }), rec(3, "llm.end", { durationMs: 900, usage: { input: 10, output: 5 }, cost: { total: 0.001 }, finishReason: "tool_use" }, { content: [{ type: "text", text: "Let me fix it." }] }),
+    rec(4, "tool.start", { callId: "c1", name: "edit", args: { path: "calc.py", edits: [{ old_text: "a - b", new_text: "a + b" }] } }),
+    rec(5, "approval", { callId: "c1", decision: "allow", decidedBy: "rule", rule: "workspace-write" }), rec(6, "tool.end", { callId: "c1", durationMs: 4 }, { output: "ok" }),
+    rec(7, "file.change", { path: "calc.py", op: "modify" }),
+    rec(8, "tool.start", { callId: "c2", name: "read", args: { path: "missing.js" } }), rec(9, "tool.end", { callId: "c2", durationMs: 1, error: "No such file: missing.js" }, { output: "No such file: missing.js" }),
+    rec(10, "llm.start", { model: "claude-haiku-5-5", attempt: 1 }), rec(11, "llm.end", { durationMs: 500, usage: { input: 10, output: 5 }, cost: { total: 0.001 }, finishReason: "stop" }, { content: [{ type: "text", text: "Fixed: add() now returns a + b." }] }),
+    rec(12, "turn.end", { status: "done" }),
+  ];
+  const open = () => { const rpc: any = { call: vi.fn(async (m: string) => (m === "trace.events" ? { events: records } : m === "trace.search" ? { hits: [], total: 0 } : {})), onNotify() {}, onStatus() {} }; const s = new Store(rpc); s.set({ connected: true }); s.setTraces({ openId: "s1" }); return s; };
+
+  test("the summary strip gives the task, the final answer, the outcome and the changed files before any step is opened", async () => {
+    render(<Traces store={open()} />); const sum = await screen.findByTestId("trace-summary");
+    expect(within(sum).getByText("fix add() in calc.py")).toBeTruthy(); expect(within(sum).getByText(/Fixed: add\(\) now returns/)).toBeTruthy(); expect(within(sum).getByText("with errors")).toBeTruthy(); expect(within(sum).getByText("calc.py")).toBeTruthy(); expect(within(sum).getByText("$0.0020")).toBeTruthy();
+  });
+  test("an approval step reads as a sentence naming the rule, and a file step shows old and new text from the edit", async () => {
+    render(<Traces store={open()} />); await screen.findByTestId("trace-summary");
+    fireEvent.click(screen.getByText("approved").closest("button")!); expect(screen.getByTestId("approval-card").textContent).toMatch(/Allowed automatically by rule: edits inside the project/);
+    fireEvent.click(screen.getByText("modify").closest("button")!); const card = screen.getByTestId("file-card"); expect(card.textContent).toMatch(/- a - b/); expect(card.textContent).toMatch(/\+ a \+ b/);
+  });
+  test("a failed step shows its message once, not three times", async () => {
+    render(<Traces store={open()} />); await screen.findByTestId("trace-summary"); fireEvent.click(screen.getAllByText("read")[0]!.closest("button")!);
+    expect(screen.getByTestId("inspector").textContent!.split("No such file: missing.js").length - 1).toBeLessThanOrEqual(2); // the banner, and the row's own detail is outside the inspector
+  });
+  test("a turn collapses to hide its steps, and the selected step is still selected after leaving and returning", async () => {
+    const s = open(); const { unmount } = render(<Traces store={s} />); await screen.findByTestId("trace-summary"); expect(screen.getAllByTestId("trace-span").length).toBeGreaterThan(5);
+    fireEvent.click(screen.getByLabelText(/Hide this turn/)); expect(screen.getAllByTestId("trace-span")).toHaveLength(1); fireEvent.click(screen.getByLabelText(/Show this turn/));
+    fireEvent.click(screen.getByText("approved").closest("button")!); unmount(); render(<Traces store={s} />); await screen.findByTestId("approval-card");
+  });
+});

@@ -259,3 +259,15 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .spage > section[data-testid="appearance"], .spage > section#defaults, .spage > section#project, .spage > section#data { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px 22px; }
 .spage .ap-grid { gap: 12px; } .spage .ap-fonts { gap: 10px; }
 @media (max-width: 900px) { .settings.withrail { grid-template-columns: minmax(0, 1fr); } .srail { position: static; flex-direction: row; flex-wrap: wrap; } .srail button small { display: none; } }
+
+/* ---- trace summary, cards, collapse (round 6) */
+.summary { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px 18px; margin: 4px 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.sum-title { font-size: 15px; font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } .sum-answer { color: var(--muted); font-size: 13px; margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sum-tiles { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: flex-end; } .sum-tiles > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .sum-tiles small { font-size: 11.5px; color: var(--muted); } .sum-tiles b { font-weight: 500; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sum-files span { display: flex; gap: 10px; flex-wrap: wrap; } .sum-ids { margin-left: auto; flex-direction: row !important; align-items: center; gap: 12px !important; } .link.bad { color: var(--err); font-weight: 600; }
+.pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; } .card.okc { border-left: 3px solid var(--ok); } .card.badc { border-left: 3px solid var(--err); } .card-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.raw { margin-top: 8px; } .raw summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.tchev { cursor: pointer; display: inline-block; width: 18px; text-align: center; } .trow.turn { font-weight: 600; }
+.trow.error { background: color-mix(in srgb, var(--err) 10%, transparent); box-shadow: inset 2px 0 0 var(--err); }
+.inspector .diffbox { max-height: 260px; overflow: auto; }
