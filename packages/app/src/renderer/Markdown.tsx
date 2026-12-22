@@ -46,27 +46,36 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return <div className="md">{block(marked.lexer(text) as Token[])}</div>;
 });
 
-/** Reveal `target` a few characters per frame instead of in the lumps the network delivers. The step grows with the backlog
- *  (a tenth of it per frame), so a slow stream reads like typing and a burst catches up in about a fifth of a second, never
- *  falling far behind. Starts from what is already there, so opening a session mid-stream does not replay it. */
+/** Streamed text is revealed at a steady pace, never faster than MAX_CPS characters a second (the owner asked for an upper bound, none below).
+ *  Speed follows the backlog (a quarter second's worth) so a trickle reads like typing and a burst is spread out rather than dumped.
+ *  MAX_CPS is a guess at a comfortable reading-while-streaming pace (about 16 words a second); MIN_CPS only stops the last characters
+ *  from taking forever. If the new text extends what is already shown (the live text becomes the final answer), the reveal carries on
+ *  from where it was; text replaced by something different restarts at the common start. Opening a session starts fully shown: no replay. */
+export const MAX_CPS = 80, MIN_CPS = 12;
 export function useSmoothText(target: string, enabled = true): string {
-  const [shown, setShown] = useState(target.length); const want = useRef(target); want.current = target;
+  const [, redraw] = useState(0); const ref = useRef({ shown: target.length, last: target, t: 0 }); const s = ref.current;
+  if (s.last !== target) { const m = Math.min(s.last.length, target.length); let i = 0; while (i < m && s.last.charCodeAt(i) === target.charCodeAt(i)) i++; s.shown = Math.min(s.shown, i); s.last = target; }
   useEffect(() => {
-    if (!enabled) return; let raf = 0;
-    const tick = () => {
-      setShown((n) => {
-        const len = want.current.length; if (n > len) return len; // the text was replaced by something shorter
-        if (n === len) return n; return Math.min(len, n + Math.max(1, Math.ceil((len - n) / 10)));
-      });
+    if (!enabled) return; let raf = 0; s.t = 0;
+    const tick = (ts: number) => {
+      const dt = s.t ? Math.min(1, (ts - s.t) / 1000) : 1 / 60; s.t = ts; const len = s.last.length;
+      if (s.shown < len) { const backlog = len - s.shown; s.shown = Math.min(len, s.shown + Math.min(MAX_CPS, Math.max(MIN_CPS, backlog * 4)) * dt); redraw((n) => n + 1); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
-  }, [enabled]);
-  return enabled ? target.slice(0, Math.min(shown, target.length)) : target;
+  }, [enabled, s]);
+  return enabled ? target.slice(0, Math.floor(s.shown)) : target;
+}
+
+/** The unfinished last block, read as markdown: a bold or code mark that has not closed yet is closed for display, so a half-written list or
+ *  sentence does not show stray asterisks while it is still being revealed. Display only; the text itself is never changed. */
+export function closeOpenMarks(s: string): string {
+  let out = s; if ((out.match(/\*\*/g) ?? []).length % 2) out += "**"; if ((out.match(/`/g) ?? []).length % 2) out += "`"; return out;
 }
 
 /** Streaming text: committed blocks render as markdown, the unfinished last block as plain text (spec 03 §2). */
-export function StreamingMarkdown({ text, smooth = true }: { text: string; smooth?: boolean }) {
-  const { stable, pending } = splitStable(useSmoothText(text, smooth));
-  return <div className="md streaming">{stable ? <Markdown text={stable} /> : null}{pending.trim() ? <pre className="pending">{pending}</pre> : null}</div>;
+export function StreamingMarkdown({ text, smooth = true, final = false }: { text: string; smooth?: boolean; /** the turn is over: once everything is revealed, show the finished markdown (the last block is no longer "pending") */ final?: boolean }) {
+  const shown = useSmoothText(text, smooth); if (final && shown.length >= text.length) return <Markdown text={text} />;
+  const { stable, pending } = splitStable(shown);
+  return <div className={`md streaming${shown.length < text.length ? " revealing" : ""}`}>{stable ? <Markdown text={stable} /> : null}{pending.trim() ? (/^\s*(```|~~~)/.test(pending) ? <pre className="pending">{pending}</pre> : <div className="pending-md"><Markdown text={closeOpenMarks(pending)} /></div>) : null}</div>;
 }

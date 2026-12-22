@@ -9,7 +9,8 @@ export interface ToolItem {
   approval?: { decision: "allow" | "deny"; decidedBy: string; rule?: string; waitMs?: number };
 }
 export interface TextItem { kind: "text"; seq: number; text: string }
-export interface ThinkingItem { kind: "thinking"; seq: number; text: string }
+/** `durationMs` is the model call's time, set only when thinking was all that call produced: otherwise the time spent thinking is not known. */
+export interface ThinkingItem { kind: "thinking"; seq: number; text: string; durationMs?: number }
 export interface NoticeItem { kind: "notice"; seq: number; level: "info" | "warn" | "error"; text: string }
 export type Item = ToolItem | TextItem | ThinkingItem | NoticeItem;
 
@@ -56,9 +57,10 @@ export function applyRecord(chat: Chat, r: Rec): Chat {
     case "llm.end": upd((t) => {
       const u = d.usage ?? {};
       t.usage = { input: t.usage.input + (u.input ?? 0), output: t.usage.output + (u.output ?? 0), cacheRead: t.usage.cacheRead + (u.cacheRead ?? 0), cacheWrite: t.usage.cacheWrite + (u.cacheWrite ?? 0), costUsd: t.usage.costUsd + (d.cost?.total ?? 0), modelCalls: t.usage.modelCalls + 1 };
-      for (const b of r.x?.content ?? []) {
+      const blocks: any[] = r.x?.content ?? []; const onlyThinking = blocks.length > 0 && blocks.every((b) => b.type === "thinking");
+      for (const b of blocks) {
         if (b.type === "text" && b.text?.trim()) t.items.push({ kind: "text", seq: r.seq, text: b.text });
-        else if (b.type === "thinking" && b.text?.trim()) t.items.push({ kind: "thinking", seq: r.seq, text: b.text });
+        else if (b.type === "thinking" && b.text?.trim()) t.items.push({ kind: "thinking", seq: r.seq, text: b.text, ...(onlyThinking && typeof d.durationMs === "number" ? { durationMs: d.durationMs } : {}) });
       }
       return t;
     }); return c;

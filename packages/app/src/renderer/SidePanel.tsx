@@ -67,6 +67,13 @@ export function ChangesPanel({ store, sessionId }: { store: Store; sessionId: st
   );
 }
 
+/** At most VIEW_LINES lines are drawn; the rest is named, not silently dropped (AGENTS.md rule 3). 2,000 is a guess at what stays responsive. */
+const VIEW_LINES = 2000;
+function ViewerText({ text }: { text: string }) {
+  const lines = text.split("\n"); const shown = lines.slice(0, VIEW_LINES);
+  return <><pre className="code">{shown.map((l, i) => <div key={i}><span className="no">{i + 1}</span>{l}</div>)}</pre>{lines.length > VIEW_LINES && <div className="meta warn" data-testid="viewer-cap">Showing the first {VIEW_LINES.toLocaleString()} of {lines.length.toLocaleString()} lines.</div>}</>;
+}
+
 export function FilesPanel({ store, cwd }: { store: Store; cwd: string }) {
   const [dirs, setDirs] = useState<Record<string, { name: string; path: string; kind: string; git?: string }[]>>({}); const [expanded, setExpanded] = useState<Set<string>>(new Set([""]));
   const [file, setFile] = useState<{ path: string; text?: string; binary: boolean; truncated: boolean; size: number }>(); const [isGit, setIsGit] = useState(true);
@@ -92,7 +99,7 @@ export function FilesPanel({ store, cwd }: { store: Store; cwd: string }) {
         <div className="viewer" data-testid="viewer">
           <div className="panelhead">{file.path} <button className="link" onClick={() => setFile(undefined)}>close</button> <button className="link" onClick={() => void navigator.clipboard?.writeText(file.path)}>copy path</button>
             {(window as any).aiden?.openInEditor && <button className="link" onClick={() => (window as any).aiden.openInEditor(cwd + "/" + file.path)}>open in editor</button>}</div>
-          {file.binary ? <div className="meta">Binary file, {file.size} bytes.</div> : <pre className="code">{(file.text ?? "").split("\n").map((l, i) => <div key={i}><span className="no">{i + 1}</span>{l}</div>)}</pre>}
+          {file.binary ? <div className="meta">Binary file, {file.size} bytes.</div> : <ViewerText text={file.text ?? ""} />}
           {file.truncated && <div className="meta warn">Showing the first part only ({file.size} bytes in total).</div>}
         </div>
       )}

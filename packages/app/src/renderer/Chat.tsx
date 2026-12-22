@@ -8,24 +8,31 @@ export const Thumb = ({ down }: { down?: boolean }) => <svg viewBox="0 0 16 16" 
 import { cacheHit, durationMs, splitTurn, toolCount, type Item, type ToolItem, type Turn } from "../shared/model.ts";
 import { midTruncate, money, secs, tokens } from "./format.ts";
 import { CopyButton } from "./Copy.tsx";
-import { Markdown, StreamingMarkdown } from "./Markdown.tsx";
+import { Markdown, StreamingMarkdown, useSmoothText } from "./Markdown.tsx";
 import { Composer, NewSession } from "./Composer.tsx";
 import { type ApprovalReq, type Store, useStore } from "./store.ts";
 
 export { Composer };
 
-const ICON: Record<string, string> = { running: "◌", awaiting: "⏸", ok: "✓", error: "✕", denied: "⊘", interrupted: "■" };
+const ICON: Record<string, string> = { running: "◌", awaiting: "⏸", ok: "", error: "✕", denied: "⊘", interrupted: "■" };
 const LABEL: Record<string, string> = { running: "running", awaiting: "waiting for you", ok: "done", error: "failed", denied: "declined", interrupted: "stopped" };
+/** What a tool call is called in the chat: a verb, so a column of calls reads as a log of what was done, not as function names. */
+const VERB: Record<string, [string, string]> = { bash: ["Running", "Ran"], read: ["Reading", "Read"], edit: ["Editing", "Edited"], write: ["Writing", "Wrote"], grep: ["Searching", "Searched"], glob: ["Listing", "Listed"], web_fetch: ["Fetching", "Fetched"], skill: ["Loading skill", "Used skill"] };
+const Chv = ({ open }: { open: boolean }) => <svg className={`chv${open ? " open" : ""}`} viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>;
+const Brain = () => <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 003 3V4zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-3 3V4z" /></svg>;
 
+/** One tool call, muted: a verb and what it acted on, with its time; open it to see the arguments, the result and why it was allowed. */
 export function ToolRow({ t, open: initial = false }: { t: ToolItem; open?: boolean }) {
   const [open, setOpen] = useState(initial);
-  const lines = t.output ? t.output.split("\n").length : 0;
+  const lines = t.output ? t.output.split("\n").length : 0; const [ing, ed] = VERB[t.name] ?? [t.name, t.name];
+  // a call that did not happen is not described as done: "Declined edit x", "Failed read x" (round 9: a declined edit read "Edited")
+  const verb = t.status === "denied" ? "Declined" : t.status === "error" ? "Failed" : t.status === "running" || t.status === "awaiting" ? ing : ed; const showName = !VERB[t.name] || t.status === "denied" || t.status === "error";
   return (
     <div className={`tool ${t.status}`} data-testid={`tool-${t.name}`}>
       <button className="toolhead" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="icon" aria-label={LABEL[t.status]} title={LABEL[t.status]}>{ICON[t.status]}</span>
-        <span className="name">{t.name}</span><span className="summary">{t.summary}</span>
-        <span className="meta">{t.status === "awaiting" ? "waiting for you" : t.durationMs !== undefined ? secs(t.durationMs) : ""}{lines > 1 ? ` · ${lines} lines` : ""}</span>
+        <span className="verb">{verb}</span>{showName && <span className="name">{t.name}</span>}<span className="tsum">{t.summary}</span>
+        <span className="meta">{t.status === "awaiting" ? "waiting for you" : t.durationMs !== undefined ? secs(t.durationMs) : ""}{lines > 1 ? ` · ${lines} lines` : ""}</span><Chv open={open} />
       </button>
       {open && (
         <div className="toolbody">
@@ -39,14 +46,28 @@ export function ToolRow({ t, open: initial = false }: { t: ToolItem; open?: bool
   );
 }
 
-function WorkBlock({ items, running }: { items: Item[]; running: boolean }) {
+/** The model's reasoning, muted. Open while it is being written; afterwards it folds to "Thought" and opens on a click. */
+export function ThinkingRow({ text, durationMs, live = false }: { text: string; durationMs?: number | undefined; live?: boolean }) {
+  const [open, setOpen] = useState(live); useEffect(() => { if (live) setOpen(true); }, [live]);
+  return (
+    <div className="think" data-testid="thinking">
+      <button className="thinkhead" onClick={() => setOpen(!open)} aria-expanded={open}><Brain /><span>{live ? "Thinking…" : durationMs !== undefined ? `Thought for ${secs(durationMs)}` : "Thought"}</span><Chv open={open} /></button>
+      {open && <div className="thinkbody">{text}</div>}
+    </div>
+  );
+}
+
+function WorkBlock({ items, running, durationMs: dur, liveThinking }: { items: Item[]; running: boolean; durationMs: number; liveThinking?: string | undefined }) {
   const n = toolCount(items); const [open, setOpen] = useState(running);
   useEffect(() => { if (running) setOpen(true); }, [running]);
-  if (!items.length) return null;
+  if (!items.length && !liveThinking) return null;
+  const declined = items.filter((i) => i.kind === "tool" && i.status === "denied").length, failed = items.filter((i) => i.kind === "tool" && i.status === "error").length;
+  const what = [n ? `${n} tool call${n === 1 ? "" : "s"}` : "", declined ? `${declined} declined` : "", failed ? `${failed} failed` : "", items.some((i) => i.kind === "thinking") || liveThinking ? "thinking" : ""].filter(Boolean).join(" · ");
   return (
     <div className="work">
-      <button className="workhead" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "▾" : "▸"} {running ? "Working" : "Worked"} · {n} tool call{n === 1 ? "" : "s"}</button>
-      {open && items.map((i, k) => i.kind === "tool" ? <ToolRow key={i.callId} t={i} /> : i.kind === "text" ? <div key={k} className="aside"><Markdown text={i.text} /></div> : i.kind === "thinking" ? <details key={k} className="thinking"><summary>thinking</summary><pre>{i.text}</pre></details> : <div key={k} className={`notice ${i.level}`}>{i.text}</div>)}
+      <button className="workhead" onClick={() => setOpen(!open)} aria-expanded={open}>{running ? "Working" : dur > 0 ? `Worked for ${secs(dur)}` : "Worked"}{what ? ` · ${what}` : ""}<Chv open={open} /></button>
+      {open && <div className="workbody">{items.map((i, k) => i.kind === "tool" ? <ToolRow key={i.callId} t={i} /> : i.kind === "text" ? <div key={k} className="aside"><Markdown text={i.text} /></div> : i.kind === "thinking" ? <ThinkingRow key={k} text={i.text} durationMs={i.durationMs} /> : <div key={k} className={`notice ${i.level}`}>{i.text}</div>)}
+        {liveThinking ? <ThinkingRow live text={liveThinking} /> : null}</div>}
     </div>
   );
 }
@@ -55,14 +76,23 @@ export function TurnView({ turn, store, sessionId, live }: { turn: Turn; store: 
   const { work, final } = splitTurn(turn); const running = turn.status === "running";
   const u = turn.usage; const [marked, setMarked] = useState<string>();
   const mark = (kind: "thumbs-up" | "thumbs-down") => { setMarked(kind); void store.rpc.call("trace.annotate", { sessionId, seq: turn.seq, kind }).catch((e) => store.error(e.message)); };
+  // The answer is paced as one piece from the first streamed character to the last: while the turn runs it is the live text (or the call's
+  // text that just finished, before a tool call or the end of the turn says what it was); afterwards it is the final text, carrying on from where it was.
+  const lastItem = turn.items[turn.items.length - 1]; const tail = running && !live?.text && lastItem?.kind === "text" ? lastItem : undefined;
+  const streamText = running ? live?.text || tail?.text || "" : final?.text ?? "";
+  // Only text that streamed in while this view was open is paced. A session opened from disk (or a turn replayed on reconnect) shows its text at once:
+  // replaying a finished answer at reading speed would make opening an old session feel broken.
+  const sawLive = useRef(false); if (running && live?.text) sawLive.current = true;
+  const paced = sawLive.current; const shownText = useSmoothText(paced ? streamText : "", paced && turn.status !== "interrupted"); // a stopped turn shows what it has at once
+  const revealing = paced && turn.status !== "interrupted" && shownText.length < streamText.length; const shownWork = tail && paced ? work.filter((i) => i !== tail) : work;
   return (
     <section className="turn" data-testid="turn">
       <div className="user" data-testid="user-message">{turn.input}</div>
-      <WorkBlock items={work} running={running} />
-      {running && live?.text ? <StreamingMarkdown text={live.text} /> : null}
-      {final && <div className="answer" data-testid="answer"><Markdown text={final.text} /></div>}
-      {turn.status !== "running" && turn.status !== "done" && <div className={`status ${turn.status}`}>{turn.status === "interrupted" ? "Stopped. Partial work is kept and shown above." : turn.message ?? turn.status}</div>}
-      {!running && (
+      <WorkBlock items={shownWork} running={running} durationMs={durationMs(turn)} liveThinking={running ? live?.thinking : undefined} />
+      {paced && streamText ? <div className={running ? "streamed" : "answer"} data-testid={running ? undefined : "answer"}><StreamingMarkdown text={turn.status === "interrupted" ? streamText : shownText} smooth={false} final={!running && !revealing} /></div>
+        : !running && final ? <div className="answer" data-testid="answer"><Markdown text={final.text} /></div> : null}
+      {!revealing && turn.status !== "running" && turn.status !== "done" && <div className={`status ${turn.status}`}>{turn.status === "interrupted" ? "Stopped. Partial work is kept and shown above." : turn.message ?? turn.status}</div>}
+      {!running && !revealing && (
         <footer className="foot" data-testid="turn-footer">
           <span>{tokens(u.input + u.cacheRead + u.cacheWrite)} in · {tokens(u.output)} out</span><span>cache {Math.round(cacheHit(u) * 100)}%</span><span>{money(u.costUsd)}</span><span>{secs(durationMs(turn))}</span>
           <span className="foot-actions">
@@ -115,7 +145,8 @@ export function ChatPane({ store }: { store: Store }): ReactNode {
   useEffect(() => { stick.current = true; }, [id]);
   useEffect(() => {
     const e = box.current; if (!e) return; let raf = 0;
-    const tick = () => { if (stick.current) e.scrollTop = e.scrollHeight; if (running) raf = requestAnimationFrame(tick); };
+    // keeps following while the answer is still being revealed after the turn has ended, not only while it runs
+    const tick = () => { if (stick.current && e.scrollTop + e.clientHeight < e.scrollHeight - 1) e.scrollTop = e.scrollHeight; raf = requestAnimationFrame(tick); };
     tick(); return () => cancelAnimationFrame(raf);
   }, [running, chat.lastSeq, approvals.length, id]);
   if (!id) return <NewSession store={store} />;

@@ -317,3 +317,22 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 /* Extras sections use the same card as Settings */
 .settings:not(.withrail) > section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 18px 20px; margin-bottom: 16px; max-width: 720px; }
 .settings:not(.withrail) > section > h3 { margin-top: 0; }
+
+/* ---- chat: work shown as a muted log (round 9) */
+.work { border-left: 0; padding-left: 0; margin: 10px 0 14px; color: var(--muted); }
+.workhead { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; } .workhead:hover { color: var(--text); }
+.workbody { margin: 6px 0 0 2px; padding-left: 14px; border-left: 1px solid var(--line); display: grid; gap: 2px; }
+.chv { transition: transform .15s; flex: none; } .chv.open { transform: rotate(180deg); } @media (prefers-reduced-motion: reduce) { .chv { transition: none; } }
+.tool { margin: 0; color: var(--muted); } .toolhead { display: flex; align-items: center; gap: 8px; align-items: center; width: 100%; padding: 4px 0; color: var(--muted); font-size: 13px; text-align: left; background: none; border: 0; cursor: pointer; } .toolhead:hover { color: var(--text); border: 0; }
+.tool .verb { font-family: var(--font-ui, inherit); } .tool .name { font: 500 11.5px var(--mono); opacity: .75; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tool .tsum { flex: 1 1 auto; min-width: 0; font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool .toolhead .meta { flex: none; font-size: 12px; } .tool .icon { width: 14px; flex: none; }
+.tool .icon { text-align: center; font-size: 11px; } .tool.error .toolhead, .tool.denied .toolhead { color: var(--err); }
+.think { color: var(--muted); } .thinkhead { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; } .thinkhead:hover { color: var(--text); border: 0; }
+.thinkbody { margin: 2px 0 8px 0; padding-left: 21px; color: var(--muted); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
+.aside { color: var(--muted); font-size: 13.5px; } .streamed { margin-top: 2px; }
+.work, .workbody, .workbody > *, .thinkbody, .tool, .toolbody { min-width: 0; max-width: 100%; } .workbody { grid-template-columns: minmax(0, 1fr); } .toolbody { overflow-x: auto; }
+/* ---- round 9 fixes */
+.diff .line:focus-within .addc, .diff .addc:focus-visible { opacity: 1; }
+.approval { box-sizing: border-box; max-width: 100%; padding: 14px 16px; border-radius: 12px; margin: 12px 0; }
+.aside .md, .aside p, .aside li { font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+.tool .icon { width: 15px; } .thinkhead { gap: 8px; }

@@ -2,7 +2,7 @@
 // UI tests check rendered state (spec 03 quality bars), against a fake RPC so each interaction's call is visible.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { ApprovalCard, ChatPane, Composer, ToolRow } from "../src/renderer/Chat.tsx";
+import { ApprovalCard, ChatPane, Composer, ToolRow, TurnView } from "../src/renderer/Chat.tsx";
 import { DiffView } from "../src/renderer/SidePanel.tsx";
 import { Markdown, StreamingMarkdown } from "../src/renderer/Markdown.tsx";
 import { Store } from "../src/renderer/store.ts";
@@ -80,9 +80,9 @@ describe("chat pane", () => {
     store.set({ currentId: "s1", hasKey: true, states: { s1: { sessionId: "s1", cwd: "/p", model: "m", mode: "ask", busy: false, queue: [], pendingApprovals: 0, costUsd: 0.02, contextTokens: 1000 } }, chats: { s1: fromRecords(records) } });
     render(<ChatPane store={store} />);
     expect(screen.getByTestId("user-message").textContent).toBe("do it"); expect(screen.getByTestId("answer").querySelector("strong")?.textContent).toBe("done");
-    expect(screen.getByText(/Worked · 1 tool call/)).toBeTruthy(); expect(screen.queryByTestId("tool-read")).toBeNull(); // collapsed
+    expect(screen.getByText(/Worked for .*1 tool call|Worked · 1 tool call/)).toBeTruthy(); expect(screen.queryByTestId("tool-read")).toBeNull(); // collapsed
     expect(within(screen.getByTestId("turn-footer")).getByText(/\$0\.02/)).toBeTruthy(); expect(screen.getByTestId("cwd").textContent).toBe("/p");
-    fireEvent.click(screen.getByText(/Worked · 1 tool call/)); expect(screen.getByTestId("tool-read")).toBeTruthy();
+    fireEvent.click(screen.getByText(/Worked for .*1 tool call|Worked · 1 tool call/)); expect(screen.getByTestId("tool-read")).toBeTruthy();
   });
   test("with no session selected it shows the new-session screen: a greeting and the composer, and no turn is started", () => {
     const store = new Store(fakeRpc()); render(<ChatPane store={store} />);
@@ -100,5 +100,36 @@ describe("diff view line comments", () => {
   });
   test("a removed line cannot be commented on (it has no new line number)", () => {
     render(<DiffView file={file} comments={[]} onAdd={() => {}} />); expect(screen.queryAllByLabelText(/Comment on line/)).toHaveLength(2); // the context line and the added line
+  });
+});
+
+describe("work is shown as a muted log", () => {
+  const rec = (seq: number, type: string, data: any, x?: any) => ({ seq, ts: new Date(Date.UTC(2026, 11, 22, 9, 0, seq)).toISOString(), type, data, session_id: "s", turn_id: "t1", ...(x ? { x } : {}) });
+  const records: any[] = [rec(0, "session.start", { cwd: "/w" }), rec(1, "turn.start", { input: "go" }), rec(2, "llm.start", { model: "m" }),
+    rec(3, "llm.end", { durationMs: 1500, usage: { input: 1, output: 1 }, cost: { total: 0 } }, { content: [{ type: "thinking", text: "I should read the file first." }, { type: "toolCall", id: "c", name: "read", arguments: { path: "a.txt" } }] }),
+    rec(4, "tool.start", { callId: "c", name: "read", args: { path: "a.txt" } }), rec(5, "tool.end", { callId: "c", durationMs: 3 }, { output: "hello" }),
+    rec(6, "llm.end", { durationMs: 500, usage: { input: 1, output: 1 }, cost: { total: 0 } }, { content: [{ type: "text", text: "It says hello." }] }), rec(7, "turn.end", { status: "done" })];
+  test("a finished turn folds its work under 'Worked for', and opening it shows thinking and a verb for each tool call, both collapsed by default", () => {
+    const store = new Store({ call: async () => ({}), onNotify() {}, onStatus() {} } as any); const chat = fromRecords(records); const turn = chat.turns[0]!;
+    render(<TurnView turn={turn} store={store} sessionId="s" />); const head = screen.getByText(/Worked for/); expect(head.textContent).toMatch(/1 tool call/); expect(head.textContent).toMatch(/thinking/);
+    expect(screen.queryByTestId("thinking")).toBeNull(); fireEvent.click(head); expect(screen.getByTestId("thinking").textContent).toMatch(/Thought/); expect(screen.queryByText("I should read the file first.")).toBeNull();
+    fireEvent.click(screen.getByText(/^Thought/)); expect(screen.getByText("I should read the file first.")).toBeTruthy(); expect(screen.getByTestId("tool-read").textContent).toMatch(/Read.*a\.txt/);
+    expect(screen.getByTestId("answer").textContent).toMatch(/It says hello\./);
+  });
+});
+
+describe("a call that did not happen is not described as done", () => {
+  const base: any = { kind: "tool", seq: 1, callId: "c", name: "edit", args: { path: "README.md" }, summary: "README.md", readOnly: false };
+  test("a declined edit reads Declined and a failed read reads Failed, with the tool name beside the verb", () => {
+    const { rerender } = render(<ToolRow t={{ ...base, status: "denied" }} />); const row = screen.getByTestId("tool-edit"); expect(row.textContent).toMatch(/Declined/); expect(row.textContent).not.toMatch(/Edited/); expect(row.textContent).toMatch(/edit/);
+    rerender(<ToolRow t={{ ...base, name: "read", status: "error" }} />); expect(screen.getByTestId("tool-read").textContent).toMatch(/Failed/); expect(screen.getByTestId("tool-read").textContent).not.toMatch(/Read README/);
+  });
+});
+describe("the file viewer says when it shows only part of a file", () => {
+  test("a very long file is cut at the cap with the real line count named", async () => {
+    const { FilesPanel } = await import("../src/renderer/SidePanel.tsx"); const text = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join("\n");
+    const rpc: any = { call: vi.fn(async (m: string) => (m === "files.tree" ? { isGit: true, entries: [{ name: "big.txt", path: "big.txt", kind: "file" }] } : m === "files.read" ? { text, binary: false, truncated: false, size: text.length } : {})), onNotify() {}, onStatus() {} };
+    render(<FilesPanel store={new Store(rpc)} cwd="/w" />); fireEvent.click(await screen.findByText(/big\.txt/)); const note = await screen.findByTestId("viewer-cap"); expect(note.textContent).toMatch(/2,000 of 5,000/);
+    expect(screen.getByTestId("viewer").querySelectorAll(".code > div").length).toBe(2000);
   });
 });

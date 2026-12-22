@@ -82,3 +82,16 @@ describe("smooth streaming", () => {
     const { container } = render(<StreamingMarkdown text="abc def" smooth={false} />); expect(container.textContent).toBe("abc def");
   });
 });
+
+describe("streaming pace has an upper bound", () => {
+  test("a large burst is never revealed faster than MAX_CPS, and the live text carries on into the final answer without replaying", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    const { MAX_CPS } = await import("../src/renderer/Markdown.tsx"); const big = "word ".repeat(400);
+    const { container, rerender } = render(<StreamingMarkdown text="" />); const shown = () => (container.textContent ?? "").length;
+    rerender(<StreamingMarkdown text={big} />);
+    for (let i = 0; i < 60; i++) await act(async () => { vi.advanceTimersByTime(17); }); // about one second
+    expect(shown()).toBeLessThanOrEqual(MAX_CPS * 1.2); expect(shown()).toBeGreaterThan(MAX_CPS * 0.5);
+    const before = shown(); rerender(<StreamingMarkdown text={big} final />); expect(shown()).toBeLessThanOrEqual(before + 2); // the turn ending does not dump the rest
+    vi.useRealTimers();
+  });
+});
