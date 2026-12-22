@@ -57,3 +57,21 @@ function summarize(name: string, a: any): string {
 export function nextError(tl: Timeline, from: number): number {
   if (!tl.errors.length) return -1; return tl.errors.find((i) => i > from) ?? tl.errors[0]!;
 }
+
+/** The "story strip": one row per turn, one node per model call, tool call or file change, in record order. Every node is one existing span
+ *  (a node with no source record is impossible by construction). A tool that was declined shows as a denied node, not a separate approval.
+ *  `after` marks the first model call following a failed or declined tool: that is the only inference made (the model's next call is shown as
+ *  reacting to the failure), so the UI draws it as an arrow only there. docs/v2/report/design-review.html, round 7. */
+export interface StoryNode { index: number; seq: number; kind: "llm" | "tool" | "file"; name: string; status: Span["status"]; after: boolean }
+export interface StoryTurn { seq: number; title: string; nodes: StoryNode[]; errors: number; denied: number }
+export function buildStory(tl: Timeline): StoryTurn[] {
+  const turns: StoryTurn[] = []; let cur: StoryTurn | undefined; let failed = false;
+  tl.spans.forEach((s, index) => {
+    if (s.kind === "turn") { cur = { seq: s.seq, title: s.detail, nodes: [], errors: 0, denied: 0 }; turns.push(cur); failed = false; return; }
+    if (!cur || (s.kind !== "llm" && s.kind !== "tool" && s.kind !== "file")) return;
+    const after = s.kind === "llm" && failed; if (s.kind === "llm") failed = false;
+    cur.nodes.push({ index, seq: s.seq, kind: s.kind, name: s.kind === "llm" ? "model" : s.label, status: s.status, after });
+    if (s.kind === "tool" && s.status === "error") { cur.errors++; failed = true; } else if (s.kind === "tool" && s.status === "denied") { cur.denied++; failed = true; }
+  });
+  return turns;
+}

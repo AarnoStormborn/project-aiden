@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { dayBucket, groupHits, sortHits, type Hit } from "../src/renderer/traceGroups.ts";
 import { Traces } from "../src/renderer/Traces.tsx";
 import { Store } from "../src/renderer/store.ts";
+import { buildStory, buildTimeline } from "../src/shared/spans.ts";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 const H = (id: string, cwd: string, updated: string, over: Partial<Hit> = {}): Hit => ({ id, title: `task ${id}`, cwd, model: "claude-haiku-5-5", updated, turns: 1, costUsd: 0.001, errors: 0, status: "done", ...over });
@@ -34,22 +35,22 @@ const two = [H("a", "/w/app", new Date().toISOString()), H("b", "/w/app", new Da
 
 describe("traces page", () => {
   test("it opens grouped by project with a header per folder showing counts, and the count line says how many projects", async () => {
-    render(<Traces store={page(two)} />); await screen.findByText("task a");
+    render(<Traces store={page(two)} />); await screen.findAllByText("task a");
     const heads = screen.getAllByRole("button", { expanded: true }); expect(heads.map((b) => b.textContent)).toEqual([expect.stringContaining("app"), expect.stringContaining("site")]);
     expect(screen.getByText("3 sessions across 2 projects")).toBeTruthy(); expect(within(heads[0]!).getByText("2 sessions")).toBeTruthy();
   });
   test("collapsing a group hides its rows, is remembered after a reload, and a search shows matching groups open", async () => {
-    const s = page(two); const { unmount } = render(<Traces store={s} />); await screen.findByText("task a"); fireEvent.click(screen.getAllByRole("button", { expanded: true })[0]!);
-    expect(screen.queryByText("task a")).toBeNull(); expect(screen.getByText("task c")).toBeTruthy(); unmount();
-    const again = page(two); render(<Traces store={again} />); await screen.findByText("task c"); expect(screen.queryByText("task a")).toBeNull();
+    const s = page(two); const { unmount } = render(<Traces store={s} />); await screen.findAllByText("task a"); fireEvent.click(screen.getAllByRole("button", { expanded: true })[0]!);
+    expect(screen.queryByText("task a")).toBeNull(); expect(screen.getAllByText("task c").length).toBeGreaterThan(0); unmount();
+    const again = page(two); render(<Traces store={again} />); await screen.findAllByText("task c"); expect(screen.queryByText("task a")).toBeNull();
     again.setTraces({ q: "task" }); await waitFor(() => expect(screen.getAllByTestId("trace-row")).toHaveLength(3)); // the collapsed group opened for the search
   });
   test("the query and the open trace survive leaving the page", async () => {
-    const s = page(two); const { unmount } = render(<Traces store={s} />); await screen.findByText("task a"); fireEvent.change(screen.getByLabelText("Search sessions"), { target: { value: "calc" } }); unmount();
+    const s = page(two); const { unmount } = render(<Traces store={s} />); await screen.findAllByText("task a"); fireEvent.change(screen.getByLabelText("Search sessions"), { target: { value: "calc" } }); unmount();
     render(<Traces store={s} />); expect((screen.getByLabelText("Search sessions") as HTMLInputElement).value).toBe("calc");
   });
   test("Down arrow moves from a group header to its first row, and Left closes the group", async () => {
-    render(<Traces store={page(two)} />); await screen.findByText("task a"); const head = screen.getAllByRole("button", { expanded: true })[0]!; head.focus();
+    render(<Traces store={page(two)} />); await screen.findAllByText("task a"); const head = screen.getAllByRole("button", { expanded: true })[0]!; head.focus();
     fireEvent.keyDown(head, { key: "ArrowDown" }); expect(document.activeElement?.getAttribute("data-testid")).toBe("trace-row");
     head.focus(); fireEvent.keyDown(head, { key: "ArrowLeft" }); expect(screen.queryByText("task a")).toBeNull();
   });
@@ -90,8 +91,8 @@ describe("one trace", () => {
   });
   test("an approval step reads as a sentence naming the rule, and a file step shows old and new text from the edit", async () => {
     render(<Traces store={open()} />); await screen.findByTestId("trace-summary");
-    fireEvent.click(screen.getByText("approved").closest("button")!); expect(screen.getByTestId("approval-card").textContent).toMatch(/Allowed automatically by rule: edits inside the project/);
-    fireEvent.click(screen.getByText("modify").closest("button")!); const card = screen.getByTestId("file-card"); expect(card.textContent).toMatch(/- a - b/); expect(card.textContent).toMatch(/\+ a \+ b/);
+    fireEvent.click(screen.getByLabelText("Hide internal steps")); fireEvent.click(screen.getByText("approved").closest("button")!); expect(screen.getByTestId("approval-card").textContent).toMatch(/Allowed automatically by rule: edits inside the project/);
+    fireEvent.click(within(screen.getAllByTestId("trace-span").find((r) => r.textContent!.includes("modify"))!).getByText("modify").closest("button")!); const card = screen.getByTestId("file-card"); expect(card.textContent).toMatch(/- a - b/); expect(card.textContent).toMatch(/\+ a \+ b/);
   });
   test("a failed step shows its message once, not three times", async () => {
     render(<Traces store={open()} />); await screen.findByTestId("trace-summary"); fireEvent.click(screen.getAllByText("read")[0]!.closest("button")!);
@@ -100,6 +101,23 @@ describe("one trace", () => {
   test("a turn collapses to hide its steps, and the selected step is still selected after leaving and returning", async () => {
     const s = open(); const { unmount } = render(<Traces store={s} />); await screen.findByTestId("trace-summary"); expect(screen.getAllByTestId("trace-span").length).toBeGreaterThan(5);
     fireEvent.click(screen.getByLabelText(/Hide this turn/)); expect(screen.getAllByTestId("trace-span")).toHaveLength(1); fireEvent.click(screen.getByLabelText(/Show this turn/));
-    fireEvent.click(screen.getByText("approved").closest("button")!); unmount(); render(<Traces store={s} />); await screen.findByTestId("approval-card");
+    fireEvent.click(screen.getByLabelText("Hide internal steps")); fireEvent.click(screen.getByText("approved").closest("button")!); unmount(); render(<Traces store={s} />); await screen.findByTestId("approval-card");
+  });
+});
+
+describe("story strip", () => {
+  const rec = (seq: number, type: string, data: any) => ({ seq, ts: new Date(Date.UTC(2026, 11, 21, 10, 0, seq)).toISOString(), type, data, session_id: "s" });
+  const records: any[] = [rec(0, "session.start", { cwd: "/w" }), rec(1, "turn.start", { input: "go" }), rec(2, "llm.start", { model: "m" }), rec(3, "llm.end", { durationMs: 1, usage: { input: 1, output: 1 }, cost: { total: 0 }, finishReason: "tool_use" }),
+    rec(4, "tool.start", { callId: "a", name: "edit", args: { path: "x" } }), rec(5, "tool.end", { callId: "a", durationMs: 1, error: "boom" }),
+    rec(6, "llm.start", { model: "m" }), rec(7, "llm.end", { durationMs: 1, usage: { input: 1, output: 1 }, cost: { total: 0 }, finishReason: "stop" }), rec(8, "turn.end", { status: "done" })];
+  test("every node is one model call, tool call or file change, and only the call after a failure is marked as reacting", () => {
+    const tl = buildTimeline(records as any); const story = buildStory(tl); expect(story).toHaveLength(1);
+    const n = story[0]!.nodes; expect(n.map((x) => x.name)).toEqual(["model", "edit", "model"]); expect(n.map((x) => x.after)).toEqual([false, false, true]); expect(story[0]!.errors).toBe(1);
+    expect(n.length).toBe(tl.spans.filter((s) => ["llm", "tool", "file"].includes(s.kind)).length); for (const x of n) expect(tl.spans[x.index]!.seq).toBe(x.seq);
+  });
+  test("a declined tool shows as a declined node, and clicking a node selects that step", async () => {
+    const recs = records.map((r) => (r.seq === 5 ? rec(5, "tool.end", { callId: "a", durationMs: 1 }) : r)); recs.splice(5, 0, rec(5, "approval", { callId: "a", decision: "deny", decidedBy: "no-one-to-ask", rule: "ask-mode-write" })); recs.forEach((r, i) => { r.seq = i; });
+    const rpc: any = { call: vi.fn(async (m: string) => (m === "trace.events" ? { events: recs } : { hits: [], total: 0 })), onNotify() {}, onStatus() {} }; const s = new Store(rpc); s.set({ connected: true }); s.setTraces({ openId: "s" });
+    render(<Traces store={s} />); const strip = await screen.findByTestId("story-strip"); expect(within(strip).getByText("1 declined")).toBeTruthy(); fireEvent.click(within(strip).getByText("edit")); expect(screen.getByTestId("inspector")).toBeTruthy();
   });
 });

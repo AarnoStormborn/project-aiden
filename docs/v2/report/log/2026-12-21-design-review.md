@@ -28,3 +28,10 @@ Full write-up with the conversations: `docs/v2/report/design-review.html`.
 - Both reviewers walked 10 traces. Rook's checks that held: search found file names, commands, error text and tool names with the right highlight; empty groups vanished; all four sorts ordered rows correctly; totals matched the sidebar and chat footers.
 - Built: a summary strip on every trace (task, final answer, outcome, active time, cost, tokens, turns, steps, model, errors, declined, changed files, copy id, open in chat); groups now follow the sort (cost puts the dearest project first); "with errors" status instead of "done" when steps failed; turn rows collapse; selected step survives leaving the page; readable cards for approval (names the rule, shows the command) and file steps (old and new text from the edit, copy path) with a "Raw record" fold; error message shown once; timestamp on hover.
 - Open: failed commands hidden by `; echo exit=$?` still show green; URL hash for reload; export; search by model or "denied"; kind filters; per-turn bar axis.
+
+## Round 7: readability and the story strip (2026-12-22)
+
+- Owner feedback on the real app: too much on the list page, paths in group headers, long task text, tight spacing; on a trace, token counts read like prose; asked for a graph prototype.
+- List: Task / Status / Cost / Turns / Updated only (Model appears when models differ), errors folded into the status pill, group headers show name, count and errors (path on hover), task on one line with a hover card (full text, model, turns, path), 52px rows.
+- Trace: tokens and cost are pills, model name muted, auto-allowed approvals hidden with the internal steps (declined ones stay).
+- Graph: Vesper prototyped a branching graph (`docs/v2/report/trace-graph-prototype.html`); Rook objected that records hold what the model did, not what it rejected, so "possible choices" and the ghost path are not data. **Decided (owner): build the story strip**, one row per turn, one node per model call, tool call or file change, a red arrow only on the model call after a failed or declined tool. Every node is one span; a test checks that. The full graph is **open**.

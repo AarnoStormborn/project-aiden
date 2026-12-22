@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Rec } from "../shared/model.ts";
-import { buildTimeline, nextError, type Span, type Timeline } from "../shared/spans.ts";
+import { buildStory, buildTimeline, nextError, type Span, type Timeline } from "../shared/spans.ts";
 import { RULE_WORDS, Thumb } from "./Chat.tsx";
 import { CopyButton } from "./Copy.tsx";
 import { ago, base, midTruncate, money, secs, tokens } from "./format.ts";
@@ -35,7 +35,7 @@ function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => 
   const searching = q.trim() !== "" || errorsOnly; // a search shows every group that has a hit, open, whatever was collapsed before
   const isShut = (k: string) => !searching && group !== "none" && collapsed.includes(k);
   const toggle = (k: string) => store.setTraces({ collapsed: collapsed.includes(k) ? collapsed.filter((x) => x !== k) : [...collapsed, k] });
-  const projects = new Set(hits.map((h) => h.cwd)).size;
+  const projects = new Set(hits.map((h) => h.cwd)).size; const mixed = new Set(hits.map((h) => h.model)).size > 1; // the model column only earns its space when models differ
   /** Up and Down move between group headers and rows; Left and Right close and open a header; "/" jumps to the search box. */
   const nav = (e: React.KeyboardEvent) => {
     const t = e.target as HTMLElement;
@@ -48,14 +48,18 @@ function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => 
   };
   const row = (h: Hit) => (
     <tr key={h.id} className="trace-row" onClick={() => onOpen(h.id)} tabIndex={0} data-nav onKeyDown={(e) => { if (e.key === "Enter") onOpen(h.id); }} data-testid="trace-row">
-      <td className="ttask"><div className="ttitle" title={h.title}><Highlight text={h.title} q={q} /></div>{h.snippet && <div className="meta snippet"><Highlight text={h.snippet} q={q} /></div>}</td>
-      {group !== "project" && <td className="tcell" title={h.cwd}>{base(h.cwd)}</td>}
-      <td className="tcell mono" title={h.model}>{shortModel(h.model)}</td><td className="tcell num">{h.turns}</td><td className="tcell num">{money(h.costUsd)}</td>
-      <td className="tcell">{h.errors > 0 ? <span className="pill err" title={`${h.errors} error${h.errors === 1 ? "" : "s"}`}>{h.errors}</span> : <span className="meta">–</span>}</td>
-      <td className="tcell">{h.errors > 0 && (h.status === "done" || !h.status) ? <span className="pill warn" title="Finished, but some steps failed">with errors</span> : <span className={`pill ${STATUS[h.status] ?? "done"}`}>{STATUS[h.status] ?? h.status}</span>}</td><td className="tcell" title={new Date(h.updated).toLocaleString()}>{ago(h.updated)}</td>
-      <td className="tcell"><button className="link" onClick={(e) => { e.stopPropagation(); void store.open(h.id); }} title="Open this session in the chat">Open in chat</button></td>
+      <td className="ttask">
+        <div className="ttitle"><Highlight text={h.title} q={q} /></div>{h.snippet && <div className="meta snippet"><Highlight text={h.snippet} q={q} /></div>}
+        <div className="tcard" role="tooltip"><div className="tcard-t">{h.title}</div><div className="meta">{shortModel(h.model)} · {h.turns} turn{h.turns === 1 ? "" : "s"}</div><div className="meta mono">{h.cwd}</div></div>
+      </td>
+      {group !== "project" && <td className="tcell">{base(h.cwd)}</td>}
+      {mixed && <td className="tcell mono">{shortModel(h.model)}</td>}
+      <td className="tcell">{h.errors > 0 && (h.status === "done" || !h.status) ? <span className="pill warn" title="Finished, but some steps failed">{h.errors} error{h.errors === 1 ? "" : "s"}</span> : <span className={`pill ${STATUS[h.status] ?? "done"}`}>{STATUS[h.status] ?? h.status}</span>}</td>
+      <td className="tcell num">{money(h.costUsd)}</td><td className="tcell num">{h.turns}</td>
+      <td className="tcell" title={new Date(h.updated).toLocaleString()}>{ago(h.updated)}</td>
+      <td className="tcell act"><button className="link" onClick={(e) => { e.stopPropagation(); void store.open(h.id); }} title="Open this session in the chat">Open in chat</button></td>
     </tr>);
-  const cols = group === "project" ? 8 : 9;
+  const cols = 6 + (group === "project" ? 0 : 1) + (mixed ? 1 : 0);
   return (
     <div className="page wide" data-testid="session-list" ref={box} onKeyDown={nav}>
       <h2>Traces</h2>
@@ -70,7 +74,7 @@ function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => 
         <span className="spacer" />
         <span className="meta" title={ms !== undefined ? `Searched in ${Math.round(ms)} ms` : undefined}>{total} session{total === 1 ? "" : "s"}{projects ? ` across ${projects} project${projects === 1 ? "" : "s"}` : ""}{hits.length < total ? ` (showing ${hits.length})` : ""}</span>
       </div>
-      <table className="sessions"><thead><tr><th>Task</th>{group !== "project" && <th>Project</th>}<th>Model</th><th className="num">Turns</th><th className="num">Cost</th><th>Errors</th><th>Status</th><th>Updated</th><th /></tr></thead>
+      <table className="sessions"><thead><tr><th>Task</th>{group !== "project" && <th>Project</th>}{mixed && <th>Model</th>}<th>Status</th><th className="num">Cost</th><th className="num">Turns</th><th>Updated</th><th /></tr></thead>
         <tbody>{groups.map((g) => {
           const shut = isShut(g.key);
           return [
@@ -78,8 +82,8 @@ function SessionList({ store, onOpen }: { store: Store; onOpen: (id: string) => 
               <tr key={"h" + g.key} className="ghead"><td colSpan={cols}>
                 <button className="gbtn" data-nav data-group={g.key} aria-expanded={!shut} onClick={() => { if (!searching) toggle(g.key); }} title={g.path ?? g.title}>
                   <svg className={`gchev ${shut ? "shut" : ""}`} viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                  <span className="gname">{g.title}</span>{g.path && <span className="gpath">{midTruncate(g.path, 48)}</span>}
-                  <span className="gstats"><span>{g.rows.length} session{g.rows.length === 1 ? "" : "s"}</span><span>{g.turns} turn{g.turns === 1 ? "" : "s"}</span><span>{money(g.cost)}</span>{g.errors > 0 && <span className="pill err">{g.errors} error{g.errors === 1 ? "" : "s"}</span>}<span>{ago(g.updated)}</span></span>
+                  <span className="gname">{g.title}</span><span className="gcount">{g.rows.length} session{g.rows.length === 1 ? "" : "s"}</span>{g.errors > 0 && <span className="pill err">{g.errors} error{g.errors === 1 ? "" : "s"}</span>}
+                  <span className="gstats"><span>{money(g.cost)}</span><span>{ago(g.updated)}</span></span>
                 </button></td></tr>),
             ...(shut ? [] : g.rows.map(row)),
           ];
@@ -100,7 +104,7 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
   useEffect(() => { if (connected) void load(); }, [load, connected]);
   const tl = useMemo<Timeline | undefined>(() => (records ? buildTimeline(records) : undefined), [records]);
   // rows shown: everything, or only the spans a person reads (turns, model calls, tools, approvals, files, errors, marks)
-  const rows = useMemo(() => (tl ? tl.spans.map((s, i) => ({ s, i })).filter(({ s }) => (!onlyKey || !["snapshot", "other", "command"].includes(s.kind)) && !(s.kind !== "turn" && s.turnSeq !== undefined && shut.has(s.turnSeq))) : []), [tl, onlyKey, shut]);
+  const rows = useMemo(() => (tl ? tl.spans.map((s, i) => ({ s, i })).filter(({ s }) => (!onlyKey || !(["snapshot", "other", "command"].includes(s.kind) || (s.kind === "approval" && s.label === "approved" && /by rule|by mode/.test(s.detail)))) && !(s.kind !== "turn" && s.turnSeq !== undefined && shut.has(s.turnSeq))) : []), [tl, onlyKey, shut]);
   const selSpan = sel !== undefined && tl ? tl.spans[sel] : undefined; const selRow = rows.findIndex((r) => r.i === sel);
   useEffect(() => { if (!playing || !tl) return; const h = setInterval(() => setSel((cur) => { const at = rows.findIndex((r) => r.i === cur); if (at + 1 >= rows.length) { setPlaying(false); return cur; } return rows[at + 1]!.i; }), 500); return () => clearInterval(h); }, [playing, rows, tl]);
   const move = (d: number) => { if (!rows.length) return; const at = selRow < 0 ? (d > 0 ? -1 : rows.length) : selRow; setSel(rows[Math.min(rows.length - 1, Math.max(0, at + d))]!.i); };
@@ -112,13 +116,14 @@ export function TraceView({ store, id, onBack }: { store: Store; id: string; onB
         <button className="link" onClick={onBack}>← all sessions</button>
         <span className="meta" title="Active time adds up the turns. Elapsed runs from the first record to the last, and includes time spent waiting or idle.">{records.length} records · {secs(tl.spans.filter((s) => s.kind === "turn").reduce((a, s) => a + s.durMs, 0))} active · {secs(tl.totalMs)} elapsed</span>
         <span className="spacer" />
-        <label className="meta"><input type="checkbox" checked={onlyKey} onChange={(e) => setOnlyKey(e.target.checked)} /> Hide internal steps</label>
+        <label className="meta"><input type="checkbox" aria-label="Hide internal steps" checked={onlyKey} onChange={(e) => setOnlyKey(e.target.checked)} /> Hide internal steps</label>
         <button onClick={() => setPlaying(!playing)} aria-pressed={playing}>{playing ? "Pause" : "Play"}</button>
         <button onClick={() => move(-1)} aria-label="Previous step">‹</button><button onClick={() => move(1)} aria-label="Next step">›</button>
         <button onClick={goError} disabled={tl.errors.length === 0} title="Jump to the next error (e)">{tl.errors.length ? `Next error (${tl.errors.length})` : "No errors"}</button>
         <button onClick={() => void store.open(id)} title="Open this session in chat">Open in chat</button>
       </div>
       <Summary store={store} id={id} records={records} tl={tl} onSelect={(seq) => { const i = tl.bySeq.get(seq); if (i !== undefined) setSel(i); }} goError={goError} />
+      <StoryStrip tl={tl} selected={sel} onSelect={(i) => setSel(i)} />
       <div className="tracebody">
         <div className="timeline">
           <VirtualList count={rows.length} rowHeight={ROW} height={Math.max(240, (typeof innerHeight === "number" ? innerHeight : 800) - 300)} scrollTo={selRow >= 0 ? selRow : undefined} render={(k) => <TimelineRow span={rows[k]!.s} total={tl.totalMs} selected={rows[k]!.i === sel} onSelect={() => setSel(rows[k]!.i)} {...(rows[k]!.s.kind === "turn" ? { shut: shut.has(rows[k]!.s.seq), onToggle: () => setShut((cur) => { const n = new Set(cur); if (!n.delete(rows[k]!.s.seq)) n.add(rows[k]!.s.seq); return n; }) } : {})} />} />
@@ -134,7 +139,8 @@ export function TimelineRow({ span: s, total, selected, onSelect, shut, onToggle
   const left = total ? (s.startMs / total) * 100 : 0; const width = total ? Math.max(0.4, (s.durMs / total) * 100) : 0.4;
   return (
     <button className={`trow ${s.status} ${s.kind} ${selected ? "sel" : ""}`} onClick={onSelect} data-testid="trace-span" data-seq={s.seq} aria-pressed={selected}>
-      <span className="ticon" aria-hidden>{s.kind === "turn" && onToggle ? <span role="button" tabIndex={-1} className="tchev" aria-label={shut ? "Show this turn's steps" : "Hide this turn's steps"} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{shut ? "▸" : "▾"}</span> : ICON[s.kind]}</span><span className="tlabel">{s.label}</span><span className="tdetail">{s.detail}</span>
+      <span className="ticon" aria-hidden>{s.kind === "turn" && onToggle ? <span role="button" tabIndex={-1} className="tchev" aria-label={shut ? "Show this turn's steps" : "Hide this turn's steps"} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{shut ? "▸" : "▾"}</span> : ICON[s.kind]}</span><span className="tlabel">{s.label}</span><span className="tdetail">{s.kind === "llm" ? <span className="muted-model">{s.detail.replace(/^claude-/, "").replace(/\s+\d+ tokens\s*$/, "")}</span> : s.detail}</span>
+      <span className="tpills">{s.kind === "llm" && s.tokens !== undefined && <span className="tp acc" title={`${s.tokens} tokens in, out and cached together`}>{tokens(s.tokens)} tok</span>}{s.kind === "llm" && s.costUsd !== undefined && <span className="tp cost" title="Cost of this model call">{money(s.costUsd)}</span>}</span>
       <span className="tbar"><span className={`bar ${s.status}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /></span>
       <span className="tdur">{s.kind === "turn" || s.kind === "llm" || s.kind === "tool" ? secs(s.durMs) : ""}</span>
     </button>
@@ -246,6 +252,32 @@ function Summary({ store, id, records, tl, onSelect, goError }: { store: Store; 
         {files.length > 0 && <div className="sum-files"><small>Files changed</small><span>{files.map((f) => <button key={f.path} className="link" onClick={() => onSelect(f.seq)} title="Jump to the change">{base(f.path)}</button>)}</span></div>}
         <div className="sum-ids"><CopyButton text={id} label="Copy the session id" /><button className="link" onClick={() => void store.open(id)}>Open in chat</button></div>
       </div>
+    </div>
+  );
+}
+
+/** One row per turn: what happened, in order, at a glance. A red arrow marks the model call that came right after a failed or declined tool. The plain step list stays the way to reach everything. */
+function StoryStrip({ tl, selected, onSelect }: { tl: Timeline; selected: number | undefined; onSelect: (index: number) => void }) {
+  const turns = useMemo(() => buildStory(tl), [tl]);
+  if (!turns.length) return null;
+  return (
+    <div className="story" data-testid="story-strip" aria-label="How each turn played out">
+      {turns.map((t, n) => (
+        <div className="story-turn" key={t.seq}>
+          <span className="story-lab" title={t.title}>Turn {n + 1}</span>
+          <div className="story-nodes">
+            {t.nodes.map((nd) => (
+              <span className="story-item" key={nd.seq}>
+                {nd.after && <span className="story-react" title="The next model call after a failed or declined step" aria-hidden="true">↳</span>}
+                <button className={`sn ${nd.kind} ${nd.status}${selected === nd.index ? " sel" : ""}`} onClick={() => onSelect(nd.index)} title={`${nd.name}${nd.status === "error" ? " (failed)" : nd.status === "denied" ? " (declined)" : ""}`} data-testid="story-node">
+                  {nd.kind === "llm" ? "◆" : nd.name}
+                </button>
+              </span>
+            ))}
+          </div>
+          {(t.errors > 0 || t.denied > 0) && <span className="story-sum">{t.errors > 0 && <span className="pill err">{t.errors} failed</span>}{t.denied > 0 && <span className="pill warn">{t.denied} declined</span>}</span>}
+        </div>
+      ))}
     </div>
   );
 }
