@@ -2,6 +2,8 @@
 // methods for the app, and are never given to the model as tools. GitHub goes through the `gh` command-line tool, so
 // there is no login of our own. Commands run with execFile and an argument array, never a shell.
 import { execFile } from "node:child_process";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { safeJoin } from "./files.ts";
 import { RpcError, APP } from "./rpc.ts";
 
 export interface GitTools { git: string; gh: string; env?: NodeJS.ProcessEnv }
@@ -35,6 +37,35 @@ export async function gitStatus(t: GitTools, cwd: string): Promise<GitStatus> {
   }
   try { s.remote = (await run(t.git, ["remote", "get-url", "origin"], cwd, t.env, "git remote")).stdout.trim(); } catch { /* no remote */ }
   return s;
+}
+
+export interface WorktreeDiff { files: { status: string; path: string }[]; patch: string; /** what was left out, in words; empty when nothing was */ notes: string[] }
+/** Caps, each named in `notes` when hit (AGENTS.md rule 3). All three are guesses at what the viewer stays responsive with. */
+const MAX_PATCH_BYTES = 2 * 1024 * 1024, MAX_UNTRACKED_FILES = 100, MAX_UNTRACKED_BYTES = 256 * 1024;
+
+/** Everything uncommitted in the folder against HEAD, as one unified patch: tracked changes from git, and each untracked text file written
+ *  as an all-added diff (git does not diff files it does not track). This is what a person means by "what changed", unlike the per-session
+ *  snapshot diff, which is empty once the session that made the edits is over. Read-only. */
+export async function gitWorktreeDiff(t: GitTools, cwd: string): Promise<WorktreeDiff> {
+  const st = await gitStatus(t, cwd); if (!st.isRepo) throw new RpcError(APP.badState, "this folder is not a git repository");
+  const notes: string[] = []; let patch = "";
+  try { patch = (await run(t.git, ["-c", "core.quotepath=off", "diff", "HEAD", "--no-color", "--no-ext-diff", "-M", "--"], cwd, t.env, "git diff")).stdout; }
+  catch { try { patch = (await run(t.git, ["-c", "core.quotepath=off", "diff", "--cached", "--no-color", "--no-ext-diff", "--"], cwd, t.env, "git diff")).stdout; } catch { notes.push("Could not read tracked changes (the repository has no commits yet?)."); } }
+  const untracked = st.changed.filter((c) => c.status === "U");
+  for (const [i, c] of untracked.entries()) {
+    if (i >= MAX_UNTRACKED_FILES) { notes.push(`${untracked.length - MAX_UNTRACKED_FILES} more new files are not shown.`); break; }
+    let abs: string; try { abs = safeJoin(cwd, c.path); } catch { continue; }
+    try {
+      const size = statSync(abs).size; if (!statSync(abs).isFile()) continue;
+      if (size > MAX_UNTRACKED_BYTES) { patch += `diff --git a/${c.path} b/${c.path}\nnew file mode 100644\nBinary files /dev/null and b/${c.path} differ\n`; notes.push(`${c.path} is new and large (${size} bytes); its content is not shown.`); continue; }
+      const fd = openSync(abs, "r"); let buf: Buffer; try { buf = Buffer.alloc(size); readSync(fd, buf, 0, size, 0); } finally { closeSync(fd); }
+      if (buf.subarray(0, 8192).includes(0)) { patch += `diff --git a/${c.path} b/${c.path}\nnew file mode 100644\nBinary files /dev/null and b/${c.path} differ\n`; continue; }
+      const text = buf.toString("utf8"); const lines = text.length ? text.replace(/\n$/, "").split("\n") : [];
+      patch += `diff --git a/${c.path} b/${c.path}\nnew file mode 100644\n--- /dev/null\n+++ b/${c.path}\n` + (lines.length ? `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => "+" + l).join("\n")}\n` : "");
+    } catch { /* unreadable or vanished between status and read: skipped */ }
+  }
+  if (patch.length > MAX_PATCH_BYTES) { patch = patch.slice(0, patch.lastIndexOf("\ndiff --git", MAX_PATCH_BYTES) > 0 ? patch.lastIndexOf("\ndiff --git", MAX_PATCH_BYTES) + 1 : MAX_PATCH_BYTES); notes.push("The diff is very large; the files after this point are not shown."); }
+  return { files: st.changed, patch, notes };
 }
 
 export interface BranchList { isRepo: boolean; current?: string; branches: string[]; dirty: number }

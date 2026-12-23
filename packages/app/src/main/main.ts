@@ -33,7 +33,6 @@ app.whenReady().then(async () => {
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(addr.url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) void shell.openExternal(url); } });
   void win.loadURL(addr.address);
   ipcMain.handle("pick-folder", async () => { const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory", "createDirectory"] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle("open-in-editor", (_e, path: string) => shell.openPath(String(path)));
   ipcMain.handle("notify", (_e, title: string, body: string) => { if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: String(title), body: String(body) }).show(); });
 });
 app.on("window-all-closed", () => { core?.kill("SIGTERM"); app.quit(); });

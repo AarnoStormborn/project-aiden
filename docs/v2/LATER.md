@@ -73,3 +73,6 @@ Things found while building M0 to M2 that were deliberately not done. Each has t
 - Traces and Settings follow-ups (2026-12-21): per-turn timeline axis; keep the selected step and a URL hash for the Traces page; export (ATIF or JSON) and copy buttons for ids; readable cards for approval, file and notice steps; status grouping; scroll-spy in the Settings jump bar; filter box on the provider list; model display names in Traces.
 - Settings pages (2026-12-21): provider list as a searchable master-detail list instead of a select; show/hide toggle on the API key field; remember the last Settings page across reloads.
 - Traces round 6 (2026-12-21): flag commands whose output shows a traceback even when the wrapper exits 0; URL hash restore after reload; export per session; search by model and by outcome words; kind and status filters inside a trace; per-turn bar axis; compare two sessions.
+
+## Review panel (2026-12-23)
+Rename rows should show `old -> new`; per-file stage/unstage/discard; syntax tint in diffs; undo toast after Restore; "/" focuses the file filter; disable Split under a minimum width; dead column beside the chat rail at ~1000px; composer permission chip loses its label when narrow.

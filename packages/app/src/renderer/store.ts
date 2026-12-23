@@ -25,10 +25,17 @@ export interface AppState {
   connected: boolean; hasKey: boolean; defaults: { provider: string; model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
   projects: Project[]; sessions: SessionRow[]; currentId?: string | undefined; /** Folder chosen on the new-session screen. */ draftCwd?: string | undefined; view: View;
   chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
-  errors: string[]; panel: "changes" | "files" | "pr"; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
+  errors: string[]; panel: "changes" | "files" | "pr"; /** width of the review panel in px, and whether it is expanded to take the centre (the chat folds to a rail) */ panelW: number; panelWide: boolean; /** a file the Files tab asked the Changes tab to open; cleared once shown */ panelFile?: string; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
   /** The Traces page: kept here so leaving and coming back finds the same query, grouping and open trace. */ traces: TracesState; /** Which Settings page is open. */ settingsPage: SettingsPage; /** Sidebar shown (Cmd+B). */ sidebarOpen: boolean; /** Set by the Workspaces plus; the folder menu opens once and clears it. */ folderMenuWanted: boolean;
 }
-const initial: AppState = { settingsPage: "provider", traces: { q: "", errorsOnly: false, ...loadTracesPrefs() }, sidebarOpen: true, folderMenuWanted: false, panelOpen: typeof innerWidth !== "number" || innerWidth >= 1000, connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0 };
+/** Panel size is a per-window preference, kept in localStorage; the default is a bit under half of a normal window (guess, adjustable by dragging). */
+export const PANEL_MIN = 380;
+export function loadPanelPrefs(): { panelW: number; panelWide: boolean } {
+  // 0 means "half of the space beside the sidebar", worked out in CSS so it follows the window; a dragged width is kept as pixels
+  try { const o = JSON.parse(localStorage.getItem("aiden.panel.v1") ?? "{}"); return { panelW: typeof o.w === "number" ? Math.max(PANEL_MIN, o.w) : 0, panelWide: false }; } catch { return { panelW: 0, panelWide: false }; }
+}
+export const savePanelPrefs = (w: number) => { try { localStorage.setItem("aiden.panel.v1", JSON.stringify({ w })); } catch { /* private mode */ } };
+const initial: AppState = { settingsPage: "provider", traces: { q: "", errorsOnly: false, ...loadTracesPrefs() }, sidebarOpen: true, folderMenuWanted: false, panelOpen: typeof innerWidth !== "number" || innerWidth >= 1000, connected: false, hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" }, models: [], projects: [], sessions: [], view: "chat", chats: {}, live: {}, states: {}, approvals: [], errors: [], panel: "changes", changesVersion: 0, ...loadPanelPrefs() };
 
 export class Store {
   // Trace preferences are read again per store: a reload starts a new one.

@@ -93,6 +93,12 @@ describe("git and pull requests (buttons, not model tools)", () => {
     expect((await h.call("git.status", { cwd: env.cwd })).ahead).toBe(1); await h.call("git.push", { cwd: env.cwd }); expect(execFileSync("git", ["--git-dir", bare, "log", "-1", "--format=%s", "main"], { encoding: "utf8" })).toBe("change a\n"); expect((await h.call("git.status", { cwd: env.cwd })).ahead).toBe(0);
     await expect(h.call("git.commit", { cwd: env.cwd, message: "x", paths: ["--amend"] })).rejects.toMatchObject({ code: -32003 }); await h.hub.close();
   });
+  test("git.diff shows every uncommitted change including new files, so it is never empty while git sees changes", async () => {
+    const { env } = repo(); const h = makeHub(env, null, {}); await h.call("session.create", { cwd: env.cwd });
+    writeFileSync(join(env.cwd, "a.txt"), "2\n"); writeFileSync(join(env.cwd, "new.txt"), "x\ny\n"); writeFileSync(join(env.cwd, "blob.bin"), Buffer.from([0, 1, 2, 3]));
+    const d = await h.call("git.diff", { cwd: env.cwd }); expect(d.files.map((f: any) => `${f.status}:${f.path}`).sort()).toEqual(["M:a.txt", "U:blob.bin", "U:new.txt"]);
+    expect(d.patch).toContain("-1\n+2"); expect(d.patch).toMatch(/\+\+\+ b\/new\.txt\n@@ -0,0 \+1,2 @@\n\+x\n\+y/); expect(d.patch).toContain("Binary files /dev/null and b/blob.bin differ"); expect(d.notes).toEqual([]); await h.hub.close();
+  });
   test("a non-repository is reported as such, and nothing to commit is an error the person can read", async () => {
     const env = makeEnv(); rmSync(join(env.cwd, ".git"), { recursive: true, force: true }); const h = makeHub(env, null); await h.call("session.create", { cwd: env.cwd }); expect((await h.call("git.status", { cwd: env.cwd })).isRepo).toBe(false); await expect(h.call("git.commit", { cwd: env.cwd, message: "x" })).rejects.toThrow(/not a git repository/); await h.hub.close();
   });

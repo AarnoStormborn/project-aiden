@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ApprovalCard, ChatPane, Composer, ToolRow, TurnView } from "../src/renderer/Chat.tsx";
-import { DiffView } from "../src/renderer/SidePanel.tsx";
+import { ChangesPanel, DiffView, SidePanel } from "../src/renderer/SidePanel.tsx";
 import { Markdown, StreamingMarkdown } from "../src/renderer/Markdown.tsx";
 import { Store } from "../src/renderer/store.ts";
 import { parsePatch } from "../src/shared/diff.ts";
@@ -146,5 +146,53 @@ describe("the chat can be scrolled up while it follows the end", () => {
     Object.defineProperty(box, "scrollHeight", { configurable: true, value: 2300 }); // new content arrives
     for (let i = 0; i < 3; i++) await act(async () => { vi.advanceTimersByTime(17); }); expect(top).toBe(2300);
     vi.useRealTimers();
+  });
+});
+
+describe("the review panel", () => {
+  const patch = "diff --git a/calc.py b/calc.py\n--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n-return a - b\n+return a + b\n";
+  const panelRpc = (over: Record<string, (p: any) => any> = {}) => { const calls: [string, any][] = []; const h: Record<string, (p: any) => any> = { "git.diff": () => ({ files: [{ status: "M", path: "calc.py" }, { status: "U", path: "new.txt" }], patch, notes: [] }), "changes.session": () => ({ files: [], noSnapshots: false }), "changes.diff": () => ({ patch: "" }), "changes.restore": () => ({}), ...over }; const rpc: any = { calls, call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); return h[m] ? h[m]!(p) : {}; }), onNotify() {}, onStatus() {} }; return rpc; };
+  test("uncommitted work is listed with status and counts even when the session changed nothing", async () => {
+    const rpc = panelRpc(); render(<ChangesPanel store={new Store(rpc)} sessionId="s1" cwd="/w" />);
+    expect((await screen.findAllByText("calc.py")).length).toBeGreaterThan(0); expect(screen.getByTestId("changes-summary").textContent).toMatch(/2 files/); expect(screen.queryByText(/No files changed yet/)).toBeNull(); expect(screen.getByTitle("modified")).toBeTruthy(); expect(screen.getByTitle("new, untracked")).toBeTruthy();
+    expect(screen.getByTestId("diff-calc.py").textContent).toContain("return a + b");
+  });
+  test("an empty session scope names itself and offers the other scope", async () => {
+    const rpc = panelRpc(); render(<ChangesPanel store={new Store(rpc)} sessionId="s1" cwd="/w" />); await screen.findAllByText("calc.py");
+    fireEvent.click(screen.getByText("This session")); expect((await screen.findByTestId("changes-empty")).textContent).toMatch(/This session hasn't changed any files/);
+    fireEvent.click(screen.getByText("Show all uncommitted changes")); expect((await screen.findAllByText("calc.py")).length).toBeGreaterThan(0);
+  });
+  test("restore asks inside the panel, names the file, and Cancel changes nothing", async () => {
+    const rpc = panelRpc({ "changes.session": () => ({ files: [{ status: "M", path: "calc.py" }], noSnapshots: false }), "changes.diff": () => ({ patch }) }); const confirmSpy = vi.spyOn(window, "confirm");
+    render(<ChangesPanel store={new Store(rpc)} sessionId="s1" cwd="/w" />); await screen.findAllByText("calc.py"); fireEvent.click(screen.getByText("This session")); fireEvent.click(await screen.findByText("Restore"));
+    const dlg = screen.getByRole("alertdialog"); expect(dlg.textContent).toMatch(/calc\.py/); fireEvent.click(within(dlg).getByText("Cancel"));
+    expect(rpc.calls.some(([m]: [string]) => m === "changes.restore")).toBe(false); expect(confirmSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Restore")); fireEvent.click(within(screen.getByRole("alertdialog")).getByText("Restore")); await vi.waitFor(() => expect(rpc.calls.some(([m]: [string]) => m === "changes.restore")).toBe(true));
+  });
+  test("the panel can be given the whole window and Esc gives the chat back", () => {
+    const store = new Store(panelRpc()); store.set({ currentId: "s1" } as any); render(<SidePanel store={store} />);
+    fireEvent.click(screen.getByText("Expand")); expect(store.state.panelWide).toBe(true); fireEvent.keyDown(window, { key: "Escape" }); expect(store.state.panelWide).toBe(false);
+  });
+  test("the resize handle moves with the arrow keys and the width is remembered", () => {
+    const store = new Store(panelRpc()); store.set({ currentId: "s1" } as any); render(<SidePanel store={store} />); const h = screen.getByRole("separator");
+    fireEvent.keyDown(h, { key: "ArrowLeft" }); const w = store.state.panelW; expect(w).toBeGreaterThanOrEqual(380); expect(JSON.parse(localStorage.getItem("aiden.panel.v1")!).w).toBe(w);
+  });
+});
+
+describe("the review panel keeps what a person wrote and says what it cut", () => {
+  const patch = "diff --git a/calc.py b/calc.py\n--- a/calc.py\n+++ b/calc.py\n@@ -1,1 +1,1 @@\n-a\n+b\n";
+  const rpcWith = (diffPatch: string) => ({ call: vi.fn(async (m: string) => (m === "git.diff" ? { files: [{ status: "M", path: "calc.py" }], patch: diffPatch, notes: [] } : {})), onNotify() {}, onStatus() {} }) as any;
+  test("a comment waiting to be sent survives leaving the Changes tab and coming back", async () => {
+    const store = new Store(rpcWith(patch)); const a = render(<ChangesPanel store={store} sessionId="keep1" cwd="/w" />);
+    fireEvent.click((await screen.findAllByLabelText(/Comment on line 1/))[0]!); fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "why b?" } }); fireEvent.click(screen.getByText("Add comment")); expect(screen.getByTestId("comment-batch").textContent).toMatch(/1 comment/);
+    a.unmount(); render(<ChangesPanel store={store} sessionId="keep1" cwd="/w" />); expect((await screen.findByTestId("comment-batch")).textContent).toMatch(/1 comment/);
+  });
+  test("a diff of thousands of lines is cut at the cap and the real count is named", async () => {
+    const big = "diff --git a/calc.py b/calc.py\n--- a/calc.py\n+++ b/calc.py\n@@ -0,0 +1,5000 @@\n" + Array.from({ length: 5000 }, (_, i) => `+l${i}`).join("\n") + "\n";
+    render(<ChangesPanel store={new Store(rpcWith(big))} sessionId="big1" cwd="/w" />); expect((await screen.findByTestId("diff-cap")).textContent).toMatch(/2,000 of 5,000/);
+  });
+  test("a folder that is not a repository does not claim the tree matches the last commit", async () => {
+    const rpc: any = { call: vi.fn(async (m: string) => { if (m === "git.diff") throw new Error("this folder is not a git repository"); return {}; }), onNotify() {}, onStatus() {} };
+    render(<ChangesPanel store={new Store(rpc)} sessionId="ng1" cwd="/w" />); expect(await screen.findByText(/not a git repository/)).toBeTruthy(); expect(screen.queryByText(/Nothing to commit/)).toBeNull();
   });
 });

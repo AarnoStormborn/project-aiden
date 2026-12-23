@@ -12,7 +12,7 @@ import {
 import { checkFolder, createFolder, folderProblem } from "./folders.ts";
 import { APP, RpcError, type Handler } from "./rpc.ts";
 import { readFile, tree, safeJoin } from "./files.ts";
-import { gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, prCreate, prList, type GitTools } from "./git.ts";
+import { gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, gitWorktreeDiff, prCreate, prList, type GitTools } from "./git.ts";
 
 export const EXPAND_CAP = 20_000; // characters of one tool output sent inline to a client; the full text stays in the blob (a guess, not measured)
 
@@ -360,6 +360,7 @@ export class Hub {
       "settings.get": (p) => this.settingsGet(p.cwd ? this.projectRoot(p.cwd) : undefined),
       "settings.update": (p) => this.settingsUpdate(p.scope, p.cwd, p.patch),
       "git.status": (p) => gitStatus(this.gitTools, this.projectRoot(p.cwd)),
+      "git.diff": (p) => gitWorktreeDiff(this.gitTools, this.projectRoot(p.cwd)),
       "git.commit": (p) => gitCommit(this.gitTools, this.projectRoot(p.cwd), p.message, p.paths),
       "git.push": (p) => gitPush(this.gitTools, this.projectRoot(p.cwd)),
       "pr.list": (p) => prList(this.gitTools, this.projectRoot(p.cwd)),
@@ -370,13 +371,13 @@ export class Hub {
         const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
         if (!sn) return { files: [], noSnapshots: true };
         if (!trees.first) return { files: [], noSnapshots: false }; // no tree has been recorded yet: nothing has changed
-        const now = sn.take() ?? trees.last; if (!now) return { files: [], noSnapshots: true };
+        const now = sn.peek() ?? trees.last; if (!now) return { files: [], noSnapshots: true };
         return { files: sn.diff(trees.first, now), noSnapshots: false };
       },
       "changes.diff": (p) => {
         const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
         if (!sn || !trees.first) return { patch: "" };
-        const now = sn.take() ?? trees.last; return { patch: now ? sn.patch(trees.first, now, p.path) : "" };
+        const now = sn.peek() ?? trees.last; return { patch: now ? sn.patch(trees.first, now, p.path) : "" };
       },
       "changes.restore": (p) => {
         const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);

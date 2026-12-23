@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,5 +112,13 @@ describe("search text covers the model and a refusal in the words people use", (
   test("a session is found by its model name and by denied or declined", () => {
     const txt = searchText([e("llm.start", { model: "claude-haiku-5-5" }), e("approval", { callId: "c", decision: "deny", decidedBy: "no-one-to-ask", rule: "ask-mode-write" })]).toLowerCase();
     expect(txt).toContain("haiku"); expect(txt).toContain("denied"); expect(txt).toContain("declined"); expect(searchText([e("approval", { callId: "c", decision: "allow", decidedBy: "rule" })])).not.toMatch(/denied/);
+  });
+});
+
+describe("looking at the changes does not record anything", () => {
+  test("peek returns the same tree as take but ten peeks add no commit and no ref", () => {
+    const env = makeEnv({ "a.txt": "one\n" }); const sn = new Snapshotter(env.dataDir, "pZ", env.cwd); const refs = () => execFileSync("git", ["--git-dir", join(env.dataDir, "snapshots", "pZ.git"), "for-each-ref"], { encoding: "utf8" }).split("\n").filter(Boolean).length;
+    const first = sn.take()!; const before = refs(); writeFileSync(join(env.cwd, "a.txt"), "two\n"); const seen = sn.peek()!; for (let i = 0; i < 10; i++) sn.peek();
+    expect(refs()).toBe(before); expect(seen).not.toBe(first); expect(sn.peek()).toBe(seen); expect(sn.take()).toBe(seen);
   });
 });

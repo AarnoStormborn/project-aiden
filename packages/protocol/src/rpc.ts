@@ -50,6 +50,7 @@ export const methods = {
   "extensions.trust": { params: z.object({ cwd: z.string(), server: z.string() }), result: z.unknown() },
   "settings.get": { params: z.object({ cwd: z.string().optional() }), result: z.unknown() },
   "settings.update": { params: z.object({ scope: z.enum(["global", "project"]), cwd: z.string().optional(), patch: z.record(z.string(), z.unknown()) }), result: z.unknown() },
+  "git.diff": { params: z.object({ cwd: z.string() }), result: z.object({ files: z.array(z.object({ status: z.string(), path: z.string() })), patch: z.string(), notes: z.array(z.string()) }) },
   "git.status": { params: z.object({ cwd: z.string() }), result: z.unknown() },
   "git.branches": { params: z.object({ cwd: z.string() }), result: z.unknown() },
   "git.checkout": { params: z.object({ cwd: z.string(), branch: z.string() }), result: z.unknown() },

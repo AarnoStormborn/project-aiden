@@ -17,14 +17,23 @@ export class Snapshotter {
   }
 
   /** Tree id of the current workspace, or undefined when git is unavailable (the caller records a diagnostic). */
+  /** The tree of the workspace right now, without recording it: no commit and no ref, so reading the changes panel does not grow the
+   *  snapshot repository (each `take` keeps a commit and a ref). Use `take` at turn boundaries, `peek` to look. */
+  peek(): string | undefined {
+    try { this.init(); this.git(["add", "-A", "--force", "."]); return this.git(["write-tree"]); } catch { return undefined; }
+  }
+
+  private init(): void {
+    if (this.ready) return;
+    if (!existsSync(this.gitDir)) { mkdirSync(this.gitDir, { recursive: true, mode: 0o700 }); execFileSync("git", ["init", "-q", "--bare", this.gitDir], { stdio: "ignore" }); }
+    mkdirSync(join(this.gitDir, "info"), { recursive: true });
+    writeFileSync(join(this.gitDir, "info", "exclude"), ".git\nnode_modules\n.aiden\n.venv\n__pycache__\n");
+    this.ready = true;
+  }
+
   take(): string | undefined {
     try {
-      if (!this.ready) {
-        if (!existsSync(this.gitDir)) { mkdirSync(this.gitDir, { recursive: true, mode: 0o700 }); execFileSync("git", ["init", "-q", "--bare", this.gitDir], { stdio: "ignore" }); }
-        mkdirSync(join(this.gitDir, "info"), { recursive: true });
-        writeFileSync(join(this.gitDir, "info", "exclude"), ".git\nnode_modules\n.aiden\n.venv\n__pycache__\n");
-        this.ready = true;
-      }
+      this.init();
       this.git(["add", "-A", "--force", "."]);
       const tree = this.git(["write-tree"]);
       // A commit keeps the tree reachable so gc cannot drop it while a trace still points at it.
