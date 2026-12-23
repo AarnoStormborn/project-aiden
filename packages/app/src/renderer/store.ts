@@ -25,7 +25,7 @@ export interface AppState {
   connected: boolean; hasKey: boolean; defaults: { provider: string; model: string; mode: "ask" | "workspace" | "full" }; models: { id: string; contextWindow?: number }[];
   projects: Project[]; sessions: SessionRow[]; currentId?: string | undefined; /** Folder chosen on the new-session screen. */ draftCwd?: string | undefined; view: View;
   chats: Record<string, Chat>; live: Record<string, LiveText>; states: Record<string, LiveState>; approvals: ApprovalReq[];
-  errors: string[]; panel: "changes" | "files" | "pr"; /** width of the review panel in px, and whether it is expanded to take the centre (the chat folds to a rail) */ panelW: number; panelWide: boolean; /** a file the Files tab asked the Changes tab to open; cleared once shown */ panelFile?: string; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
+  errors: string[]; panel: "changes" | "files" | "terminal" | "memory" | "pr"; /** width of the review panel in px, and whether it is expanded to take the centre (the chat folds to a rail) */ panelW: number; panelWide: boolean; /** a file the Files tab asked the Changes tab to open; cleared once shown */ panelFile?: string; /** a file another tab asked the Files tab to open; cleared once shown */ panelOpenFile?: string; /** The right-hand panel; closed by default on a narrow window, where it would squeeze the conversation. */ panelOpen: boolean; changesVersion: number;
   /** The Traces page: kept here so leaving and coming back finds the same query, grouping and open trace. */ traces: TracesState; /** Which Settings page is open. */ settingsPage: SettingsPage; /** Sidebar shown (Cmd+B). */ sidebarOpen: boolean; /** Set by the Workspaces plus; the folder menu opens once and clears it. */ folderMenuWanted: boolean;
 }
 /** Panel size is a per-window preference, kept in localStorage; the default is a bit under half of a normal window (guess, adjustable by dragging). */
@@ -86,7 +86,10 @@ export class Store {
     catch (e) { this.error((e as Error).message); }
   }
 
+  /** Terminal output and exits are not app state; the Terminal tab listens directly (so a keystroke's output never re-renders the app). */
+  readonly termSubs = new Set<(method: string, p: any) => void>();
   notify(method: string, p: any) {
+    if (method === "term.data" || method === "term.exit") { for (const f of this.termSubs) f(method, p); return; }
     if (method === "event") {
       const r = p as Rec; const id = r.session_id;
       this.set((s) => {

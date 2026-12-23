@@ -76,3 +76,6 @@ Things found while building M0 to M2 that were deliberately not done. Each has t
 
 ## Review panel (2026-12-23)
 Rename rows should show `old -> new`; per-file stage/unstage/discard; syntax tint in diffs; undo toast after Restore; "/" focuses the file filter; disable Split under a minimum width; dead column beside the chat rail at ~1000px; composer permission chip loses its label when narrow.
+
+## Workspace panel (2026-12-23)
+A real pty terminal (node-pty, rebuilt for Electron) so vim/top/less work and resize is honoured; auto-save as an option; per-hunk stage/revert; the learnings list in Memory (spec 04); open a file at a line from Changes; terminal command echo survives a reload; drag panes into other arrangements.

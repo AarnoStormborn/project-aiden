@@ -15,7 +15,7 @@ Status: **agreed 18 December 2026.** Behaviour and information only; visual desi
 ```
 
 Sessions list: any number can run in the background; one is shown; a notification appears when one
-needs approval. Side by side is a later option. No built-in terminal or file editor: command output
+needs approval. Side by side is a later option. (Superseded 2026-12-23: the workspace panel now has an editor, a terminal and a memory tab; see log 2026-12-23-workspace-panel.md.) Earlier text: no built-in terminal or file editor: command output
 shows in the chat, and files open in your own editor.
 
 Chat and Traces are **two views of the same session**. Any item in chat opens the same step in the
@@ -115,6 +115,6 @@ erasing the screen.
 
 - No UI panels from extensions (there are no code extensions in the first release).
 - One window with a session list; several sessions can run in the background; side by side later.
-- No embedded terminal; no built-in file editor (a viewer instead).
+- ~~No embedded terminal; no built-in file editor~~ (superseded 2026-12-23: editor, terminal without a pty, memory tab).
 - Speed targets above stand, to be confirmed after prototype S2.
 - Build chat first, then the traces page.

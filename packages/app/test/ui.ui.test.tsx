@@ -9,6 +9,8 @@ import { Store } from "../src/renderer/store.ts";
 import { parsePatch } from "../src/shared/diff.ts";
 import { fromRecords, type Rec } from "../src/shared/model.ts";
 
+// CodeMirror measures text with layout APIs jsdom does not have.
+if (typeof Range !== "undefined") { (Range.prototype as any).getClientRects ??= () => []; (Range.prototype as any).getBoundingClientRect ??= () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }); }
 afterEach(cleanup);
 const fakeRpc = () => { const calls: [string, any][] = []; const rpc: any = { calls, call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); return {}; }), onNotify() {}, onStatus() {} }; return rpc; };
 const rec = (seq: number, type: string, data: any, x?: any): Rec => ({ seq, type, ts: `2026-12-19T10:00:${String(seq).padStart(2, "0")}Z`, session_id: "s1", turn_id: "t1", data, ...(x ? { x } : {}) });
@@ -125,12 +127,12 @@ describe("a call that did not happen is not described as done", () => {
     rerender(<ToolRow t={{ ...base, name: "read", status: "error" }} />); expect(screen.getByTestId("tool-read").textContent).toMatch(/Failed/); expect(screen.getByTestId("tool-read").textContent).not.toMatch(/Read README/);
   });
 });
-describe("the file viewer says when it shows only part of a file", () => {
-  test("a very long file is cut at the cap with the real line count named", async () => {
-    const { FilesPanel } = await import("../src/renderer/SidePanel.tsx"); const text = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join("\n");
-    const rpc: any = { call: vi.fn(async (m: string) => (m === "files.tree" ? { isGit: true, entries: [{ name: "big.txt", path: "big.txt", kind: "file" }] } : m === "files.read" ? { text, binary: false, truncated: false, size: text.length } : {})), onNotify() {}, onStatus() {} };
-    render(<FilesPanel store={new Store(rpc)} cwd="/w" />); fireEvent.click(await screen.findByText(/big\.txt/)); const note = await screen.findByTestId("viewer-cap"); expect(note.textContent).toMatch(/2,000 of 5,000/);
-    expect(screen.getByTestId("viewer").querySelectorAll(".code > div").length).toBe(2000);
+describe("the editor", () => {
+  test("a file larger than the load limit opens read-only and says so", async () => {
+    const { FilesPanel } = await import("../src/renderer/SidePanel.tsx");
+    const rpc: any = { call: vi.fn(async (m: string) => (m === "files.tree" ? { isGit: true, entries: [{ name: "big.txt", path: "big.txt", kind: "file" }] } : m === "files.read" ? { text: "line 1\nline 2", binary: false, truncated: true, size: 5_000_000, mtimeMs: 1 } : {})), onNotify() {}, onStatus() {} };
+    render(<FilesPanel store={new Store(rpc)} cwd="/w" />); fireEvent.click(await screen.findByText(/big\.txt/)); expect((await screen.findByText(/Read-only: only the first part of a 5000000 byte file/)).textContent).toBeTruthy();
+    expect((screen.getByText("Save").closest("button") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -171,7 +173,7 @@ describe("the review panel", () => {
   });
   test("the panel can be given the whole window and Esc gives the chat back", () => {
     const store = new Store(panelRpc()); store.set({ currentId: "s1" } as any); render(<SidePanel store={store} />);
-    fireEvent.click(screen.getByText("Expand")); expect(store.state.panelWide).toBe(true); fireEvent.keyDown(window, { key: "Escape" }); expect(store.state.panelWide).toBe(false);
+    fireEvent.click(screen.getByLabelText("Give the panel the whole window")); expect(store.state.panelWide).toBe(true); fireEvent.keyDown(window, { key: "Escape" }); expect(store.state.panelWide).toBe(false);
   });
   test("the resize handle moves with the arrow keys and the width is remembered", () => {
     const store = new Store(panelRpc()); store.set({ currentId: "s1" } as any); render(<SidePanel store={store} />); const h = screen.getByRole("separator");
@@ -194,5 +196,71 @@ describe("the review panel keeps what a person wrote and says what it cut", () =
   test("a folder that is not a repository does not claim the tree matches the last commit", async () => {
     const rpc: any = { call: vi.fn(async (m: string) => { if (m === "git.diff") throw new Error("this folder is not a git repository"); return {}; }), onNotify() {}, onStatus() {} };
     render(<ChangesPanel store={new Store(rpc)} sessionId="ng1" cwd="/w" />); expect(await screen.findByText(/not a git repository/)).toBeTruthy(); expect(screen.queryByText(/Nothing to commit/)).toBeNull();
+  });
+});
+
+describe("saving from the editor", () => {
+  const mk = (writeImpl: (p: any) => any) => { const calls: [string, any][] = []; const rpc: any = { calls, call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); if (m === "files.tree") return { isGit: true, entries: [{ name: "a.txt", path: "a.txt", kind: "file" }] }; if (m === "files.read") return { text: "one", binary: false, truncated: false, size: 3, mtimeMs: 100 }; if (m === "files.write") return writeImpl(p); return {}; }), onNotify() {}, onStatus() {} }; return rpc; };
+  const edit = async (rpc: any) => { const { FilesPanel } = await import("../src/renderer/SidePanel.tsx"); render(<FilesPanel store={new Store(rpc)} cwd="/w" />); fireEvent.click(await screen.findByText(/a\.txt/)); await screen.findByTestId("code-editor"); const { EditorView } = await import("@codemirror/view"); const view = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)!; view.dispatch({ changes: { from: 3, insert: "!" } }); };
+  test("Save sends the text with the modification time that was read, then the file is clean", async () => {
+    const rpc = mk(() => ({ mtimeMs: 200 })); await edit(rpc); const save = await screen.findByText("Save"); await vi.waitFor(() => expect((save.closest("button") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(save); await vi.waitFor(() => expect(rpc.calls.find(([m]: [string]) => m === "files.write")![1]).toMatchObject({ path: "a.txt", text: "one!", expectedMtime: 100 }));
+    await vi.waitFor(() => expect(screen.queryByLabelText("Unsaved changes")).toBeNull());
+  });
+  test("a save refused because the file moved on offers Reload or Overwrite and writes nothing by itself", async () => {
+    const rpc = mk(() => { throw Object.assign(new Error("changed"), { code: -32004 }); }); await edit(rpc); const save = await screen.findByText("Save"); await vi.waitFor(() => expect((save.closest("button") as HTMLButtonElement).disabled).toBe(false)); fireEvent.click(save);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/changed on disk/); expect(screen.getByText("Reload from disk")).toBeTruthy(); expect(screen.getByText("Overwrite")).toBeTruthy(); expect(rpc.calls.filter(([m]: [string]) => m === "files.write")).toHaveLength(1);
+  });
+  test("typing is not lost when the panel re-renders around the editor", async () => {
+    const rpc = mk(() => ({ mtimeMs: 1 })); await edit(rpc); await screen.findAllByLabelText("Unsaved changes"); await new Promise((r) => setTimeout(r, 50)); expect(rpc.calls.filter(([m]: [string]) => m === "files.read")).toHaveLength(1); expect(screen.getAllByLabelText("Unsaved changes").length).toBeGreaterThan(0);
+  });
+  test("closing a tab with unsaved changes asks first", async () => {
+    const rpc = mk(() => ({ mtimeMs: 1 })); await edit(rpc); await screen.findAllByLabelText("Unsaved changes"); fireEvent.click(screen.getByLabelText("Close a.txt")); expect(screen.getByRole("alertdialog").textContent).toMatch(/lose your unsaved changes/); fireEvent.click(screen.getByText("Keep editing")); expect(screen.getByTestId("code-editor")).toBeTruthy();
+  });
+});
+describe("terminal, memory and the panel buttons", () => {
+  test("the panel's own buttons are icons with names, not words", () => {
+    const store = new Store(fakeRpc()); store.set({ currentId: "s1" } as any); render(<SidePanel store={store} />);
+    for (const n of ["Give the panel the whole window", "Hide the panel"]) { const b = screen.getByLabelText(n); expect(b.textContent).toBe(""); expect(b.querySelector("svg")).toBeTruthy(); }
+    expect(screen.queryByText("Expand")).toBeNull(); expect(screen.queryByText("Hide panel")).toBeNull();
+    for (const n of ["Changes", "Files", "Terminal", "Memory", "Pull request"]) expect(screen.getByRole("tab", { name: n })).toBeTruthy();
+  });
+  test("a command runs through the terminal, its output streams in, and Stop interrupts it", async () => {
+    const { TerminalPanel } = await import("../src/renderer/Terminal.tsx"); const calls: [string, any][] = [];
+    const rpc: any = { call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); if (m === "term.list") return { terminals: [] }; if (m === "term.open") return { id: "tm_1", cwd: "/w/app" }; if (m === "term.run") return { pid: 42 }; return null; }), onNotify() {}, onStatus() {} };
+    const store = new Store(rpc); render(<TerminalPanel store={store} cwd="/w/app" active />); const box = await screen.findByLabelText("Command");
+    fireEvent.change(box, { target: { value: "npm test" } }); fireEvent.keyDown(box, { key: "Enter" }); await vi.waitFor(() => expect(calls.some(([m]) => m === "term.run")).toBe(true));
+    act(() => { for (const f of store.termSubs) f("term.data", { id: "tm_1", data: "\x1b[32mPASS\x1b[0m a.test\n" }); }); expect(await screen.findByText("PASS")).toBeTruthy();
+    expect(screen.getByTestId("processes").textContent).toMatch(/npm test/); fireEvent.click(screen.getByText("Stop")); await vi.waitFor(() => expect(calls.find(([m]) => m === "term.stop")![1]).toEqual({ id: "tm_1", signal: "INT" }));
+    act(() => { for (const f of store.termSubs) f("term.exit", { id: "tm_1", code: null, signal: "SIGINT", cwd: "/w/app" }); }); await vi.waitFor(() => expect(screen.queryByTestId("processes")).toBeNull());
+  });
+  test("memory shows the instruction files by scope and an empty place for learnings", async () => {
+    const { MemoryPanel } = await import("../src/renderer/Memory.tsx");
+    const rpc: any = { call: vi.fn(async (m: string) => (m === "memory.list" ? { items: [{ scope: "project", name: "AGENTS.md", path: "/w/AGENTS.md", exists: true, bytes: 20 }, { scope: "global", name: "AGENTS.md", path: "/d/AGENTS.md", exists: false, bytes: 0 }], learnings: [] } : {})), onNotify() {}, onStatus() {} };
+    render(<MemoryPanel store={new Store(rpc)} cwd="/w" active />); expect((await screen.findByTestId("mem-instructions")).textContent).toMatch(/loaded/); expect(screen.getByTestId("mem-learnings").textContent).toMatch(/Nothing learned yet/);
+    fireEvent.click(screen.getByText("Global")); expect((await screen.findByText("Create AGENTS.md"))).toBeTruthy(); fireEvent.click(screen.getByText("This session")); expect(screen.queryByTestId("mem-instructions")).toBeNull(); expect(screen.getByTestId("mem-learnings").textContent).toMatch(/from this session/);
+  });
+});
+describe("the ANSI reader", () => {
+  test("colours become spans, a carriage return rewrites the line, and other escapes vanish", async () => {
+    const { ansiLines } = await import("../src/shared/ansi.ts");
+    expect(ansiLines("\x1b[31mred\x1b[0m ok\n")[0]).toEqual([{ text: "red", fg: 1 }, { text: " ok" }]);
+    expect(ansiLines("10%\r50%\r100%\n")[0]!.map((s) => s.text).join("")).toBe("100%"); expect(ansiLines("a\x1b[2Kb\x1b]0;title\x07c")[0]!.map((s) => s.text).join("")).toBe("abc");
+  });
+});
+
+describe("the editor keeps line endings and says what it will write", () => {
+  test("CRLF is detected, shown, and written back as CRLF; mixed endings are read-only", async () => {
+    const { splitEol } = await import("../src/renderer/EditorPane.tsx");
+    expect(splitEol("a\r\nb\r\n")).toEqual({ text: "a\nb\n", eol: "crlf" }); expect(splitEol("a\nb\n")).toEqual({ text: "a\nb\n", eol: "lf" });
+    expect(splitEol("a\r\nb\n").eol).toBe("mixed"); expect(splitEol("a\rb").eol).toBe("mixed");
+  });
+  test("saving a CRLF file sends CRLF text", async () => {
+    const { FilesPanel } = await import("../src/renderer/SidePanel.tsx"); const calls: [string, any][] = [];
+    const rpc: any = { call: vi.fn(async (m: string, p: any) => { calls.push([m, p]); if (m === "files.tree") return { isGit: true, entries: [{ name: "w.txt", path: "w.txt", kind: "file" }] }; if (m === "files.read") return { text: "a\r\nb\r\n", binary: false, truncated: false, size: 6, mtimeMs: 5 }; if (m === "files.write") return { mtimeMs: 6 }; return {}; }), onNotify() {}, onStatus() {} };
+    render(<FilesPanel store={new Store(rpc)} cwd="/w" />); fireEvent.click(await screen.findByText(/w\.txt/)); await screen.findByTestId("code-editor"); expect(await screen.findByText(/CRLF/)).toBeTruthy();
+    const { EditorView } = await import("@codemirror/view"); EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement)!.dispatch({ changes: { from: 0, insert: "X" } });
+    const save = await screen.findByText("Save"); await vi.waitFor(() => expect((save.closest("button") as HTMLButtonElement).disabled).toBe(false)); fireEvent.click(save);
+    await vi.waitFor(() => expect(calls.find(([m]) => m === "files.write")![1].text).toBe("Xa\r\nb\r\n"));
   });
 });

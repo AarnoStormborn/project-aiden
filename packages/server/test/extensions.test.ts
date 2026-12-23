@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { textReply, toolReply } from "@aiden/core";
@@ -116,3 +116,48 @@ describe("git and pull requests (buttons, not model tools)", () => {
   test("check summaries count unknown states as pending, never as passing", () => { expect(summarizeChecks([{ conclusion: "WEIRD" }, { state: "SUCCESS" }, undefined as any].filter(Boolean))).toMatchObject({ passed: 1, pending: 1, failed: 0 }); expect(summarizeChecks(undefined)).toEqual({ passed: 0, failed: 0, pending: 0, failing: [] }); });
 });
 void existsSync;
+
+describe("editor, terminal and memory calls", () => {
+  const opened = async (h: ReturnType<typeof makeHub>, cwd: string) => { await h.call("session.create", { cwd, mode: "workspace" }); };
+  test("files.write refuses to overwrite a file that changed since it was read, and saves when it did not", async () => {
+    const env = makeEnv({ "a.txt": "one\n" }); const h = makeHub(env, []); await opened(h, env.cwd);
+    const r = await h.call("files.read", { cwd: env.cwd, path: "a.txt" }); expect(typeof r.mtimeMs).toBe("number");
+    const ok = await h.call("files.write", { cwd: env.cwd, path: "a.txt", text: "two\n", expectedMtime: r.mtimeMs }); expect(readFileSync(join(env.cwd, "a.txt"), "utf8")).toBe("two\n");
+    writeFileSync(join(env.cwd, "a.txt"), "elsewhere\n"); const later = new Date(Date.now() + 5000); utimesSync(join(env.cwd, "a.txt"), later, later);
+    await expect(h.call("files.write", { cwd: env.cwd, path: "a.txt", text: "mine\n", expectedMtime: ok.mtimeMs })).rejects.toMatchObject({ code: -32004 });
+    expect(readFileSync(join(env.cwd, "a.txt"), "utf8")).toBe("elsewhere\n");
+    await expect(h.call("files.write", { cwd: env.cwd, path: "../x.txt", text: "no" })).rejects.toMatchObject({ code: -32003 }); await h.hub.close();
+  });
+  test("a terminal runs a command, streams its output, keeps the directory, and can be stopped; the API key never reaches it", async () => {
+    const env = makeEnv(); mkdirSync(join(env.cwd, "sub")); process.env.AIDEN_TEST_SECRET_KEY = "hunter2"; const h = makeHub(env, []); await opened(h, env.cwd);
+    const { id } = await h.call("term.open", { cwd: env.cwd }); await h.call("term.run", { id, command: "cd sub && echo hi-$AIDEN_TEST_SECRET_KEY-x" });
+    await h.waitFor(() => h.notes.some((n) => n.method === "term.exit")); const out = h.notes.filter((n) => n.method === "term.data").map((n) => n.params.data).join(""); expect(out).toContain("hi--x"); expect(out).not.toContain("hunter2");
+    expect((await h.call("term.list", {})).terminals[0].cwd).toMatch(/sub$/);
+    await h.call("term.run", { id, command: "sleep 30" }); expect((await h.call("term.list", {})).terminals[0].running).toMatchObject({ command: "sleep 30" });
+    await expect(h.call("term.run", { id, command: "echo no" })).rejects.toMatchObject({ code: -32002 });
+    await h.call("term.stop", { id, signal: "INT" }); await h.waitFor(() => h.notes.filter((n) => n.method === "term.exit").length === 2); expect((await h.call("term.list", {})).terminals[0].running).toBeNull();
+    await h.call("term.close", { id }); expect((await h.call("term.list", {})).terminals).toHaveLength(0); delete process.env.AIDEN_TEST_SECRET_KEY; await h.hub.close();
+  });
+  test("memory lists the project and global instruction files and saves them with the same conflict rule", async () => {
+    const env = makeEnv({ "AGENTS.md": "be brief\n" }); const h = makeHub(env, []); await opened(h, env.cwd);
+    const l = await h.call("memory.list", { cwd: env.cwd }); expect(l.items.map((i: any) => [i.scope, i.exists])).toEqual([["project", true], ["global", false]]); expect(l.learnings).toEqual([]);
+    const g = await h.call("memory.read", { cwd: env.cwd, scope: "global" }); expect(g.exists).toBe(false);
+    const w = await h.call("memory.write", { cwd: env.cwd, scope: "global", text: "always test\n" }); expect(readFileSync(join(env.dataDir, "AGENTS.md"), "utf8")).toBe("always test\n");
+    writeFileSync(join(env.dataDir, "AGENTS.md"), "changed\n"); const later = new Date(Date.now() + 5000); utimesSync(join(env.dataDir, "AGENTS.md"), later, later);
+    await expect(h.call("memory.write", { cwd: env.cwd, scope: "global", text: "mine", expectedMtime: w.mtimeMs })).rejects.toMatchObject({ code: -32004 }); await h.hub.close();
+  });
+});
+
+describe("what the editor must not damage", () => {
+  test("a file that is not valid UTF-8 is reported as binary and cannot be saved over", async () => {
+    const env = makeEnv(); writeFileSync(join(env.cwd, "latin1.txt"), Buffer.from("caf\xe9\n", "latin1")); writeFileSync(join(env.cwd, "ok.txt"), "café ✓\r\nx\n"); const h = makeHub(env, []); await h.call("session.create", { cwd: env.cwd, mode: "workspace" });
+    expect((await h.call("files.read", { cwd: env.cwd, path: "latin1.txt" })).binary).toBe(true); expect((await h.call("files.read", { cwd: env.cwd, path: "ok.txt" })).text).toBe("café ✓\r\nx\n");
+    await expect(h.call("files.write", { cwd: env.cwd, path: "latin1.txt", text: "caf\ufffd\n" })).rejects.toMatchObject({ code: -32003 }); expect(readFileSync(join(env.cwd, "latin1.txt")).equals(Buffer.from("caf\xe9\n", "latin1"))).toBe(true); await h.hub.close();
+  });
+  test("a background job does not keep the terminal busy, and closing the terminal stops it", async () => {
+    const env = makeEnv(); const h = makeHub(env, []); await h.call("session.create", { cwd: env.cwd, mode: "workspace" }); const { id } = await h.call("term.open", { cwd: env.cwd });
+    await h.call("term.run", { id, command: "sleep 301 & echo started $!" }); await h.waitFor(() => h.notes.some((n) => n.method === "term.exit"), 5000);
+    const out = h.notes.filter((n) => n.method === "term.data").map((n) => n.params.data).join(""); const pid = Number(/started (\d+)/.exec(out)![1]); expect((await h.call("term.list", {})).terminals[0].running).toBeNull();
+    await h.call("term.run", { id, command: "echo again" }); await h.call("term.close", { id }); await new Promise((r) => setTimeout(r, 300)); let alive = true; try { process.kill(pid, 0); } catch { alive = false; } expect(alive).toBe(false); await h.hub.close();
+  });
+});

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parsePatch, type DiffFile, type DiffLine } from "../shared/diff.ts";
 import { PullRequestPanel } from "./PullRequests.tsx";
+import { EditorPane, type DocSource } from "./EditorPane.tsx";
+import { IconChanges, IconChevron, IconClose, IconCollapse, IconExpand, IconFiles, IconMemory, IconPR, IconTerminal } from "./Icons.tsx";
+import { TerminalPanel } from "./Terminal.tsx";
+import { MemoryPanel } from "./Memory.tsx";
 import { PANEL_MIN, savePanelPrefs, type Store, useStore } from "./store.ts";
 
 interface Comment { path: string; line: number; text: string; quote?: string }
@@ -170,32 +174,31 @@ export function ChangesPanel({ store, sessionId, cwd }: { store: Store; sessionI
 }
 
 // ---------------------------------------------------------------------------------------------- files
-/** At most VIEW_LINES lines are drawn; the rest is named, not silently dropped (AGENTS.md rule 3). 2,000 is a guess at what stays responsive. */
-const VIEW_LINES = 2000;
-function ViewerText({ text }: { text: string }) {
-  const lines = text.split("\n"); const shown = lines.slice(0, VIEW_LINES);
-  return <><pre className="code">{shown.map((l, i) => <div key={i}><span className="no">{i + 1}</span>{l}</div>)}</pre>{lines.length > VIEW_LINES && <div className="meta warn pad" data-testid="viewer-cap">Showing the first {VIEW_LINES.toLocaleString()} of {lines.length.toLocaleString()} lines.</div>}</>;
-}
-
+/** The Files tab is a small editor: a tree, open files as tabs, and an editor per file (EditorPane). Panes stay mounted while hidden so unsaved text survives switching tabs. */
 export function FilesPanel({ store, cwd, onViewChanges }: { store: Store; cwd: string; onViewChanges?: (path: string) => void }) {
   type Entry = { name: string; path: string; kind: string; git?: string };
   const [dirs, setDirs] = useState<Record<string, Entry[]>>({}); const [expanded, setExpanded] = useState<Set<string>>(new Set([""])); const [q, setQ] = useState("");
-  const [file, setFile] = useState<{ path: string; text?: string; binary: boolean; truncated: boolean; size: number }>(); const [isGit, setIsGit] = useState(true);
+  const [open, setOpen] = useState<string[]>([]); const [active, setActive] = useState<string>(); const [dirty, setDirty] = useState<Set<string>>(new Set()); const [closing, setClosing] = useState<string>(); const [isGit, setIsGit] = useState(true);
   const load = useCallback(async (dir: string) => { try { const r = await store.rpc.call("files.tree", { cwd, dir }); setDirs((d) => ({ ...d, [dir]: r.entries })); setIsGit(r.isGit); } catch (e) { store.error((e as Error).message); } }, [store, cwd]);
   const version = useStore(store, (s) => s.changesVersion);
-  useEffect(() => { setDirs({}); setFile(undefined); void load(""); }, [cwd, load]);
+  useEffect(() => { setDirs({}); setOpen([]); setActive(undefined); setDirty(new Set()); void load(""); }, [cwd, load]);
   useEffect(() => { for (const d of expanded) void load(d); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (p: string) => { const n = new Set(expanded); if (n.has(p)) n.delete(p); else { n.add(p); void load(p); } setExpanded(n); };
-  const view = async (p: string) => { try { const r = await store.rpc.call("files.read", { cwd, path: p }); setFile({ path: p, ...r }); } catch (e) { store.error((e as Error).message); } };
+  const view = (p: string) => { setOpen((o) => (o.includes(p) ? o : [...o, p])); setActive(p); };
+  const close = (p: string, force = false) => { if (!force && dirty.has(p)) { setClosing(p); return; } setClosing(undefined); setOpen((o) => { const i = o.indexOf(p); const n = o.filter((x) => x !== p); if (active === p) setActive(n[Math.min(i, n.length - 1)]); return n; }); setDirty((d) => { const n = new Set(d); n.delete(p); return n; }); };
+  const sources = useRef(new Map<string, DocSource>()); const wanted = useStore(store, (s) => s.panelOpenFile);
+  const sourceFor = (p: string): DocSource => { let s = sources.current.get(p); if (!s) { s = { key: p, label: p, path: p, load: async () => { const r = await store.rpc.call("files.read", { cwd, path: p }); return { text: r.text ?? "", mtimeMs: r.mtimeMs, binary: r.binary, truncated: r.truncated, size: r.size }; }, save: (text, mtime) => store.rpc.call("files.write", { cwd, path: p, text, ...(mtime !== undefined ? { expectedMtime: mtime } : {}) }) }; sources.current.set(p, s); } return s; };
+  useEffect(() => { sources.current.clear(); }, [cwd]);
+  useEffect(() => { if (wanted) { view(wanted); store.set({ panelOpenFile: undefined as never }); } }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
   const needle = q.trim().toLowerCase();
   const all = Object.values(dirs).flat(); const matches = needle ? all.filter((e) => e.kind === "file" && e.path.toLowerCase().includes(needle)) : [];
   const row = (e: Entry, depth: number) => (
-    <button key={e.path} className={`treerow ${e.git ?? ""}${file?.path === e.path ? " sel" : ""}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => (e.kind === "dir" ? toggle(e.path) : void view(e.path))} aria-expanded={e.kind === "dir" ? expanded.has(e.path) : undefined}>
-      <span className="tr-l">{e.kind === "dir" ? <svg className={`chv${expanded.has(e.path) ? " open90" : ""}`} viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg> : <span className="chv-sp" />}<FileIcon name={e.name} dir={e.kind === "dir"} /><span className="tr-name">{needle ? e.path : e.name}</span></span>
+    <button key={e.path} className={`treerow ${e.git ?? ""}${active === e.path ? " sel" : ""}`} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => (e.kind === "dir" ? toggle(e.path) : view(e.path))} aria-expanded={e.kind === "dir" ? expanded.has(e.path) : undefined}>
+      <span className="tr-l">{e.kind === "dir" ? <span className={`chv${expanded.has(e.path) ? " open90" : ""}`}><IconChevron /></span> : <span className="chv-sp" />}<FileIcon name={e.name} dir={e.kind === "dir"} /><span className="tr-name">{needle ? e.path : e.name}</span></span>
       {e.git && <Chip s={e.git} />}
     </button>);
   const render = (dir: string, depth: number): React.ReactNode => (dirs[dir] ?? []).map((e) => <div key={e.path}>{row(e, depth)}{e.kind === "dir" && expanded.has(e.path) && render(e.path, depth + 1)}</div>);
-  const lines = file?.text !== undefined ? file.text.split("\n").length : 0; const changed = file && all.find((e) => e.path === file.path)?.git;
+  const changed = (p: string) => all.find((e) => e.path === p)?.git;
   return (
     <div className="review files" data-testid="files">
       <div className="rv-master">
@@ -203,44 +206,58 @@ export function FilesPanel({ store, cwd, onViewChanges }: { store: Store; cwd: s
         <div className="tree">{needle ? (matches.length ? matches.map((e) => row(e, 0)) : <div className="meta pad">No loaded file matches “{q}”. Open a folder to include its files.</div>) : render("", 0)}</div>
       </div>
       <div className="rv-detail">
-        {file ? (
-          <div className="viewer" data-testid="viewer">
-            <div className="rv-dhead">
-              <div className="rv-dtitle"><FileIcon name={file.path} /><span className="mono">{file.path}</span></div>
-              <div className="rv-dsub">{file.binary ? `Binary file, ${file.size} bytes` : `${lines.toLocaleString()} lines`}{changed ? " · has uncommitted changes" : ""}</div>
-              <div className="rv-dacts">{changed && onViewChanges && <button className="link" onClick={() => onViewChanges(file.path)}>View changes</button>}<button className="link" onClick={() => void navigator.clipboard?.writeText(file.path)}>Copy path</button><button className="link" onClick={() => setFile(undefined)}>Close</button></div>
-            </div>
-            <div className="rv-dbody">{file.binary ? <div className="meta pad">Binary file, {file.size} bytes.</div> : <ViewerText text={file.text ?? ""} />}{file.truncated && <div className="meta warn pad">Showing the first part only ({file.size} bytes in total).</div>}</div>
-          </div>
-        ) : <div className="pempty"><div className="meta">Pick a file to read it.</div></div>}
+        {open.length > 0 && <div className="etabs" role="tablist" aria-label="Open files">{open.map((p) => (
+          <div key={p} role="presentation" className={`etab${p === active ? " on" : ""}`}>
+            <button role="tab" aria-selected={p === active} onClick={() => setActive(p)} title={p}><FileIcon name={p} /><span>{baseOf(p)}</span>{dirty.has(p) && <span className="dirtydot" aria-label="Unsaved changes" />}</button>
+            <button className="x" aria-label={`Close ${baseOf(p)}`} title="Close" onClick={() => close(p)}><IconClose /></button>
+          </div>))}</div>}
+        {closing && <div className="rv-confirm" role="alertdialog" aria-label="Close with unsaved changes"><span>Close <b>{baseOf(closing)}</b> and lose your unsaved changes?</span><button className="danger" onClick={() => close(closing, true)}>Discard changes</button><button onClick={() => setClosing(undefined)}>Keep editing</button></div>}
+        {open.map((p) => <EditorPane key={p} store={store} source={sourceFor(p)} active={p === active} showTitle={false} onDirty={(d) => setDirty((s) => { const n = new Set(s); if (d) n.add(p); else n.delete(p); return n; })}
+          actions={changed(p) && onViewChanges ? <button className="link" onClick={() => onViewChanges(p)}>View changes</button> : undefined} />)}
+        {open.length === 0 && <div className="pempty"><div className="pe-title">Open a file to read or edit it</div><div className="meta">Pick one from the tree. Cmd/Ctrl+S saves. Edits the agent makes appear here when it finishes.</div></div>}
       </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------------------------- the panel
+type Tab = "changes" | "files" | "terminal" | "memory" | "pr";
+const TABS: { k: Tab; label: string; icon: () => React.JSX.Element; key: string }[] = [
+  { k: "changes", label: "Changes", icon: IconChanges, key: "1" }, { k: "files", label: "Files", icon: IconFiles, key: "2" }, { k: "terminal", label: "Terminal", icon: IconTerminal, key: "3" }, { k: "memory", label: "Memory", icon: IconMemory, key: "4" }, { k: "pr", label: "Pull request", icon: IconPR, key: "5" },
+];
 export function SidePanel({ store }: { store: Store }) {
   const id = useStore(store, (s) => s.currentId); const panel = useStore(store, (s) => s.panel); const wide = useStore(store, (s) => s.panelWide);
   const cwd = useStore(store, (s) => (id ? s.chats[id]?.cwd || s.states[id]?.cwd : "") || ""); const drag = useRef<{ x: number; w: number } | undefined>(undefined);
+  const [seen, setSeen] = useState<Set<Tab>>(new Set([panel])); const [running, setRunning] = useState(0);
+  useEffect(() => { setSeen((s) => (s.has(panel) ? s : new Set(s).add(panel))); }, [panel]);
   useEffect(() => { if (!wide) return; const h = (e: KeyboardEvent) => { if (e.key === "Escape") store.set({ panelWide: false }); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [wide, store]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return; if (e.key === "1") store.set({ panel: "changes" }); else if (e.key === "2") store.set({ panel: "files" }); else if (e.key === "3") store.set({ panel: "pr" }); else if (e.key === "e") store.set({ panelWide: !store.state.panelWide }); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [store]);
+  useEffect(() => { const h = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.ctrlKey && e.key === "`") { e.preventDefault(); store.set({ panelOpen: true, panel: "terminal" }); return; } if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || t.closest?.(".cm-editor")) return;
+    // single keys only act while focus is inside the panel: a stray key elsewhere (or after a field loses focus) must not switch tabs
+    if (!t.closest?.(".side")) return; const tab = TABS.find((x) => x.key === e.key); if (tab) store.set({ panel: tab.k }); else if (e.key === "e") store.set({ panelWide: !store.state.panelWide }); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [store]);
   if (!id) return null;
   const maxW = () => Math.max(PANEL_MIN, (typeof innerWidth === "number" ? innerWidth : 1400) - 270 - 300); // the chat keeps at least 300px
   const setW = (w: number) => { const v = Math.round(Math.min(maxW(), Math.max(PANEL_MIN, w))); store.set({ panelW: v }); savePanelPrefs(v); };
-  const tab = (k: "changes" | "files" | "pr", label: string) => <button role="tab" aria-selected={panel === k} onClick={() => store.set({ panel: k })}>{label}</button>;
+  const mounted = (k: Tab) => seen.has(k) || panel === k;
   return (
-    <aside className={`side${wide ? " wide" : ""}`} aria-label="Review panel">
+    <aside className={`side${wide ? " wide" : ""}`} aria-label="Workspace panel">
       <div className="shandle" role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabIndex={0} title="Drag to resize, double-click to reset"
         onPointerDown={(e) => { drag.current = { x: e.clientX, w: (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width }; (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => { if (drag.current) setW(drag.current.w + (drag.current.x - e.clientX)); }} onPointerUp={() => { drag.current = undefined; }}
-        onDoubleClick={() => setW(((typeof innerWidth === "number" ? innerWidth : 1400) - 270) * 0.5)}
+        onDoubleClick={() => setW(((typeof innerWidth === "number" ? innerWidth : 1400) - 270) * 0.58)}
         onKeyDown={(e) => { const cur = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().width; if (e.key === "ArrowLeft") { e.preventDefault(); setW(cur + 40); } else if (e.key === "ArrowRight") { e.preventDefault(); setW(cur - 40); } }} />
       <div className="stabs" role="tablist">
-        {tab("changes", "Changes")}{tab("files", "Files")}{tab("pr", "Pull request")}
+        {TABS.map(({ k, label, icon: Ic, key }) => <button key={k} role="tab" aria-selected={panel === k} aria-label={label} title={`${label} (${key})`} onClick={() => store.set({ panel: k })}><Ic /><span className="tl">{label}</span>{k === "terminal" && running > 0 && <span className="rundot" aria-label={`${running} running`} />}</button>)}
         <span className="spacer" />
-        <button className="chip-btn" aria-pressed={wide} title={wide ? "Show the chat again (Esc)" : "Give the panel the whole window"} onClick={() => store.set({ panelWide: !wide })}>{wide ? "Collapse" : "Expand"}</button>
+        <button className="icon-btn" aria-pressed={wide} aria-label={wide ? "Show the chat again" : "Give the panel the whole window"} title={wide ? "Show the chat again (Esc)" : "Give the panel the whole window (E)"} onClick={() => store.set({ panelWide: !wide })}>{wide ? <IconCollapse /> : <IconExpand />}</button>
+        <button className="icon-btn" aria-label="Hide the panel" title="Hide the panel" onClick={() => store.set({ panelOpen: false })}><IconClose /></button>
       </div>
-      {panel === "changes" ? (cwd ? <ChangesPanel store={store} sessionId={id} cwd={cwd} /> : null) : !cwd ? null : panel === "files" ? <FilesPanel store={store} cwd={cwd} onViewChanges={(p) => store.set({ panel: "changes", panelFile: p })} /> : <PullRequestPanel store={store} cwd={cwd} />}
+      {cwd && <>
+        {mounted("changes") && <div className="tabbody" hidden={panel !== "changes"}><ChangesPanel store={store} sessionId={id} cwd={cwd} /></div>}
+        {mounted("files") && <div className="tabbody" hidden={panel !== "files"}><FilesPanel store={store} cwd={cwd} onViewChanges={(p) => store.set({ panel: "changes", panelFile: p })} /></div>}
+        {mounted("terminal") && <div className="tabbody" hidden={panel !== "terminal"}><TerminalPanel key={cwd} store={store} cwd={cwd} active={panel === "terminal"} onRunning={setRunning} /></div>}
+        {mounted("memory") && <div className="tabbody" hidden={panel !== "memory"}><MemoryPanel key={cwd} store={store} cwd={cwd} active={panel === "memory"} /></div>}
+        {mounted("pr") && <div className="tabbody" hidden={panel !== "pr"}><PullRequestPanel store={store} cwd={cwd} /></div>}
+      </>}
     </aside>
   );
 }

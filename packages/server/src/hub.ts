@@ -9,9 +9,11 @@ import {
   type EffectiveSettings, type Skill, type SkillDiagnostic, listSessions, listModels, findSessionFile, readRecords, BlobStore, projectIdFor, newId,
   type ApprovalRequest, type ApprovalReply, type Mode, type SessionEvent, type Transport, type SessionOptions,
 } from "@aiden/core";
+import { Terminals } from "./terminal.ts";
+import { memoryList, memoryPath, memoryRead, memoryWrite } from "./memory.ts";
 import { checkFolder, createFolder, folderProblem } from "./folders.ts";
 import { APP, RpcError, type Handler } from "./rpc.ts";
-import { readFile, tree, safeJoin } from "./files.ts";
+import { readFile, tree, safeJoin, writeTextFile } from "./files.ts";
 import { gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPush, gitStatus, gitWorktreeDiff, prCreate, prList, type GitTools } from "./git.ts";
 
 export const EXPAND_CAP = 20_000; // characters of one tool output sent inline to a client; the full text stays in the blob (a guess, not measured)
@@ -67,6 +69,7 @@ export class Hub {
   readonly dataDir: string;
   private o: HubOptions;
   private live = new Map<string, Live>();
+  private terminals = new Terminals((m, p) => this.emit(m, p));
   private subs = new Set<Notify>();
   private approvalsFile: string;
   private index: SessionIndex;
@@ -112,7 +115,7 @@ export class Hub {
   }
   subscribe(fn: Notify): () => void { this.subs.add(fn); return () => this.subs.delete(fn); }
   private emit(method: string, params: unknown) { for (const f of this.subs) { try { f(method, params); } catch { /* one broken client must not stop the others */ } } }
-  async close(): Promise<void> { for (const l of this.live.values()) { for (const p of l.pending.values()) p.resolve({ decision: "deny" }); l.session.interrupt(); await l.session.close(); } this.live.clear(); for (const m of [...this.mcp.values()].map((x) => x.mgr).concat(this.retired)) await m.close(); this.mcp.clear(); this.retired = []; }
+  async close(): Promise<void> { this.terminals.closeAll(); for (const l of this.live.values()) { for (const p of l.pending.values()) p.resolve({ decision: "deny" }); l.session.interrupt(); await l.session.close(); } this.live.clear(); for (const m of [...this.mcp.values()].map((x) => x.mgr).concat(this.retired)) await m.close(); this.mcp.clear(); this.retired = []; }
 
   // ------------------------------------------------------------------------------------ project approvals
   private projectApprovals(projectId: string): Set<string> {
@@ -367,6 +370,16 @@ export class Hub {
       "pr.create": (p) => prCreate(this.gitTools, this.projectRoot(p.cwd), { title: p.title, body: p.body, draft: p.draft }),
       "files.tree": (p) => tree(this.projectRoot(p.cwd), p.dir),
       "files.read": (p) => readFile(this.projectRoot(p.cwd), p.path),
+      "files.write": (p) => writeTextFile(this.projectRoot(p.cwd), p.path, p.text, p.expectedMtime),
+      "term.open": (p) => this.terminals.open(this.projectRoot(p.cwd)),
+      "term.run": (p) => this.terminals.run(p.id, p.command),
+      "term.input": (p) => { this.terminals.input(p.id, p.data); return null; },
+      "term.stop": (p) => { this.terminals.stop(p.id, p.signal); return null; },
+      "term.close": (p) => { this.terminals.close(p.id); return null; },
+      "term.list": (p) => ({ terminals: this.terminals.list().filter((t) => !p.cwd || t.cwd === realpathSync(p.cwd) || t.cwd.startsWith(realpathSync(p.cwd) + "/")) }),
+      "memory.list": (p) => memoryList(this.dataDir, this.projectRoot(p.cwd)),
+      "memory.read": (p) => memoryRead(memoryPath(p.scope, this.dataDir, this.projectRoot(p.cwd))),
+      "memory.write": (p) => memoryWrite(memoryPath(p.scope, this.dataDir, this.projectRoot(p.cwd)), p.text, p.expectedMtime),
       "changes.session": (p) => {
         const l = this.ensure(p.sessionId); const sn = l.session.snapshotter; const trees = this.snapshotTrees(l);
         if (!sn) return { files: [], noSnapshots: true };

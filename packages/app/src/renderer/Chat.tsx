@@ -10,6 +10,7 @@ import { midTruncate, money, secs, tokens } from "./format.ts";
 import { CopyButton } from "./Copy.tsx";
 import { Markdown, StreamingMarkdown, useSmoothText } from "./Markdown.tsx";
 import { Composer, NewSession } from "./Composer.tsx";
+import { IconPanel } from "./Icons.tsx";
 import { type ApprovalReq, type Store, useStore } from "./store.ts";
 
 export { Composer };
@@ -153,7 +154,7 @@ export function ChatPane({ store }: { store: Store }): ReactNode {
   const mine = approvals.filter((a) => a.sessionId === id);
   return (
     <div className="chat">
-      <header className="chathead"><strong data-testid="cwd" title={chat.cwd || state?.cwd}>{midTruncate(chat.cwd || state?.cwd || "")}</strong><span className="spacer" /><button className="chip-btn" aria-pressed={panelOpen} aria-label="Toggle the changes panel" title={panelOpen ? "Hide the changes panel" : "Show the changes panel"} onClick={() => store.set({ panelOpen: !panelOpen })}>{panelOpen ? "Hide panel" : "Panel"}</button></header>
+      <header className="chathead"><strong data-testid="cwd" title={chat.cwd || state?.cwd}>{midTruncate(chat.cwd || state?.cwd || "")}</strong><span className="spacer" /><button className="icon-btn" aria-pressed={panelOpen} aria-label={panelOpen ? "Hide the panel" : "Show the panel"} title={panelOpen ? "Hide the panel" : "Show the panel"} onClick={() => store.set({ panelOpen: !panelOpen })}><IconPanel /></button></header>
       <div className="messages" data-testid="messages" ref={box} // Leaving the bottom is the reader\'s choice and wins at once: any upward wheel or drag stops the follow before the next frame can pull the view back
         // (round 10: with the follow loop running all the time, small upward steps were undone every frame and the chat could not be scrolled up).
         onWheel={(e) => { if (e.deltaY < 0) stick.current = false; }} onTouchMove={() => { stick.current = false; }}

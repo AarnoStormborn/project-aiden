@@ -7,7 +7,7 @@ export class RpcError extends Error {
   constructor(code: number, message: string, data?: unknown) { super(message); this.code = code; this.data = data; }
 }
 /** Application error codes (outside the JSON-RPC reserved range). */
-export const APP = { notFound: -32001, badState: -32002, refused: -32003 } as const;
+export const APP = { notFound: -32001, badState: -32002, refused: -32003, conflict: -32004 } as const;
 
 export type Handler = (params: any) => Promise<unknown> | unknown;
 type Reply = { jsonrpc: "2.0"; id: unknown; result: unknown } | { jsonrpc: "2.0"; id: unknown; error: { code: number; message: string; data?: unknown } };
