@@ -37,3 +37,7 @@ providers.toml
 sessions/
 spill/
 wheels/
+
+# macOS duplicates ("name 2.ext") from Finder or sync conflicts; pnpm-lock 2.yaml and 3.yaml were committed this way once
+* [0-9].*
+* [0-9]
