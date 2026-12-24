@@ -8,7 +8,9 @@
     "build": "vite build",
     "dev": "vite",
     "desktop": "pnpm build && node build-main.mjs && electron dist/main/main.mjs",
-    "build:main": "node build-main.mjs"
+    "build:main": "node build-main.mjs",
+    "package": "pnpm build && node package-mac.mjs",
+    "install:mac": "pnpm build && node package-mac.mjs --install"
   },
   "dependencies": {
     "@aiden/protocol": "workspace:*",

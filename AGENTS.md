@@ -34,6 +34,7 @@ pnpm aiden run "task"         # CLI with the key from .env (Haiku by default)
 pnpm bundle                   # dist/aiden/aiden.mjs for containers (headless only; `serve` needs an installed checkout)
 pnpm aiden serve              # the core for the app or a browser; then `pnpm --filter @aiden/app build` once
 pnpm --filter @aiden/app desktop   # Electron shell (needs the Electron binary; see docs/v2/LATER.md)
+pnpm --filter @aiden/app install:mac # build Aiden.app (ad-hoc signed, bundled core) and install it to ~/Applications; rerun to update
 node bench/edit/run.ts        # edit corpus table; exits 1 if any edit lands in the wrong place
 AIDEN_LIVE=1 pnpm -r test     # also runs the one live test (needs API credit; Haiku only)
 ```

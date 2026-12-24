@@ -17,8 +17,11 @@ let core: ChildProcess | undefined; let win: BrowserWindow | undefined;
 /** Start the core and resolve with its one JSON line. Node 24 runs the .ts entry directly (AGENTS.md style rules). */
 function startCore(): Promise<{ address: string; url: string }> {
   return new Promise((res, rej) => {
-    const node = process.env.AIDEN_NODE ?? "node"; // Electron's own binary is not Node 24; the core runs on the user's Node (documented in the install script)
-    core = spawn(node, [join(root, "packages/cli/src/bin.ts"), "serve"], { env: { ...process.env, AIDEN_STATIC: join(root, "packages/app/dist/renderer") }, stdio: ["ignore", "pipe", "inherit"] });
+    // Packaged (package-mac.mjs): the bundled core runs on Electron's own embedded Node (24), so the Mac needs no Node install.
+    // From a checkout (pnpm desktop): the core runs on the developer's Node 24 and reads the .ts directly.
+    core = app.isPackaged
+      ? spawn(process.execPath, [join(here, "core/aiden.mjs"), "serve"], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", AIDEN_STATIC: join(here, "renderer") }, stdio: ["ignore", "pipe", "inherit"] })
+      : spawn(process.env.AIDEN_NODE ?? "node", [join(root, "packages/cli/src/bin.ts"), "serve"], { env: { ...process.env, AIDEN_STATIC: join(root, "packages/app/dist/renderer") }, stdio: ["ignore", "pipe", "inherit"] });
     const rl = createInterface({ input: core.stdout! });
     rl.once("line", (l) => { try { res(JSON.parse(l)); } catch { rej(new Error(`the core printed something unexpected: ${l.slice(0, 120)}`)); } });
     core.once("exit", (c) => rej(new Error(`the core exited with code ${c} before it was ready`)));
@@ -29,7 +32,7 @@ app.whenReady().then(async () => {
   let addr: { address: string; url: string };
   try { addr = await startCore(); } catch (e) { dialog.showErrorBox("Aiden could not start its core", (e as Error).message); app.quit(); return; }
   const iconPath = join(root, "brand/aiden-icon-512.png"); // the Tile icon; present in a checkout, absent in a bare bundle (then the default icon is used)
-  const icon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
+  const icon = !app.isPackaged && existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
   if (icon && process.platform === "darwin") app.dock?.setIcon(icon);
   win = new BrowserWindow({ width: 1320, height: 860, title: "Aiden", ...(icon ? { icon } : {}), webPreferences: { preload: join(here, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   // Only the core's own origin may load in the window; links to anywhere else open in the user's browser.
