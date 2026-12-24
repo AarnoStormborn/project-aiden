@@ -79,6 +79,54 @@ export function ProviderSection({ store }: { store: Store }) {
           {model && cur?.source === "none" && <span className="meta">There is no key for this provider yet, so sessions using it will fail until you add one.</span>}</div>
         <p className="meta hint">Prices are dollars per million input and output tokens, from the model catalog. Existing sessions keep the model they started with.</p>
       </div>
+      <NamingCard store={store} providers={providers} />
     </section>
+  );
+}
+
+interface Auto { provider: string; model: string; name: string; inputPerMTok: number | null; outputPerMTok: number | null }
+/** Which model writes the short name each chat gets after its first turn. Auto is the cheapest priced model of the default provider; the person can pick any model of any provider instead. */
+function NamingCard({ store, providers }: { store: Store; providers: P[] }) {
+  const connected = useStore(store, (s) => s.connected); const defaults = useStore(store, (s) => s.defaults);
+  const [chosen, setChosen] = useState<{ provider: string; model: string } | null>(null); const [auto, setAuto] = useState<Auto | null>(null); const [loaded, setLoaded] = useState(false);
+  const [prov, setProv] = useState(defaults.provider); const [models, setModels] = useState<M[]>([]); const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { const r = await store.rpc.call("settings.get", {}); setChosen(r.effective?.titleModel ?? null); setAuto(r.titleAuto ?? null); setLoaded(true); } catch (e) { store.error((e as Error).message); }
+  }, [store]);
+  useEffect(() => { if (connected) void load(); }, [connected, load, defaults.provider]);
+  useEffect(() => { if (chosen) setProv(chosen.provider); }, [chosen]);
+  useEffect(() => {
+    if (!connected || !chosen) return;
+    let live = true;
+    store.rpc.call("models.list", { provider: prov }).then((r: { models: M[] }) => { if (live) setModels(r.models); }).catch((e: Error) => store.error(e.message));
+    return () => { live = false; };
+  }, [connected, chosen, prov, store]);
+  const save = async (v: { provider: string; model: string } | null) => {
+    setBusy(true);
+    try { await store.rpc.call("settings.update", { scope: "global", patch: { titleModel: v } }); await load(); } catch (e) { store.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const custom = !!chosen; const nokey = custom && providers.find((p) => p.id === chosen!.provider)?.source === "none";
+  const pr = (a: Auto) => (a.inputPerMTok !== null ? ` \u00b7 $${price(a.inputPerMTok)}/$${price(a.outputPerMTok ?? undefined)} per M` : "");
+  return (
+    <div className="scard" data-testid="naming">
+      <div className="scard-h"><h4>Chat naming</h4></div>
+      <p className="meta">After the first reply, a small model gives each chat a short name for the sidebar. It costs a fraction of a cent and is added to that chat's cost.</p>
+      <div className="seg" role="group" aria-label="Naming model source">
+        <button aria-pressed={!custom} disabled={busy || !loaded} onClick={() => void save(null)}>Auto</button>
+        <button aria-pressed={custom} disabled={busy || !loaded} onClick={() => void save(chosen ?? (auto ? { provider: auto.provider, model: auto.model } : { provider: defaults.provider, model: defaults.model }))}>Choose a model</button>
+      </div>
+      {!custom && <p className="meta" data-testid="naming-auto">{auto ? <>Uses the cheapest model of your default provider: <strong>{auto.name}</strong>{pr(auto)}.</> : <>The catalog has no prices for your provider, so chats are named with the chat's own model.</>}</p>}
+      {custom && <>
+        <select aria-label="Naming provider" className="wide" value={prov} disabled={busy} onChange={(e) => { setProv(e.target.value); setModels([]); }}>
+          {!providers.some((p) => p.id === prov) && <option value={prov}>{prov}</option>}
+          {[...providers].sort((a, b) => Number(b.source !== "none") - Number(a.source !== "none")).map((p) => <option key={p.id} value={p.id}>{p.name} — {SOURCE[p.source]}</option>)}
+        </select>
+        <select aria-label="Naming model" className="wide" value={chosen!.provider === prov ? chosen!.model : ""} disabled={busy || models.length === 0} onChange={(e) => e.target.value && void save({ provider: prov, model: e.target.value })}>
+          {chosen!.provider !== prov && <option value="">Choose a model…</option>}
+          {models.map((m) => <option key={m.id} value={m.id}>{label(m)}</option>)}
+        </select>
+        {nokey && <div className="notice warn">There is no key for {chosen!.provider}, so chats keep the first line of the request as their name until you add one.</div>}
+      </>}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { textReply, toolReply, listSessions } from "@aiden/core";
+import { textReply, toolReply, errorReply, withUsage, listSessions, readRecords } from "@aiden/core";
 import { gate, makeEnv, makeHub } from "./helpers.ts";
 
 const read = (path: string) => toolReply([{ name: "read", arguments: { path } }]);
@@ -223,5 +223,36 @@ describe("trace search, model context and marks", () => {
     const { projectIdFor } = await import("@aiden/core"); const bare = join(env.root, "bare"); mkdirSync(bare); projectIdFor(env.dataDir, bare);
     expect((await h.call("project.list")).projects.some((x: any) => x.cwd === bare)).toBe(true); expect(await h.call("project.forget", { cwd: bare })).toEqual({ forgotten: true }); expect((await h.call("project.list")).projects.some((x: any) => x.cwd === bare)).toBe(false);
     await h.hub.close();
+  });
+});
+
+describe("chat naming", () => {
+  test("a chat is named after its first turn by the chosen model, and the name and its cost show in the list", async () => {
+    const env = makeEnv(); const seen: string[] = [];
+    const h = makeHub(env, [(req: any) => { seen.push(req.model); return textReply("It says hello."); }, (req: any) => { seen.push(req.model); return withUsage(textReply("Read a greeting file"), { cost: 0.0002 }); }], { naming: true });
+    await h.call("settings.update", { scope: "global", patch: { titleModel: { provider: "anthropic", model: "claude-haiku-5-5" } } });
+    const { sessionId } = await h.call("session.create", { cwd: env.cwd }); await h.call("turn.start", { sessionId, input: "please read a.txt" });
+    await h.waitFor(() => h.notes.some((n) => n.method === "session.titled"));
+    expect(seen[1]).toBe("claude-haiku-5-5");
+    const row = listSessions(env.dataDir)[0]!; expect(row.title).toBe("Read a greeting file"); expect(row.costUsd).toBeGreaterThanOrEqual(0.0002);
+  });
+  test("a failed naming call keeps the first line as the name, is recorded, and is tried at most twice", async () => {
+    const env = makeEnv();
+    const h = makeHub(env, [textReply("one"), errorReply("503 busy"), textReply("two"), errorReply("503 busy"), textReply("three")], { naming: true });
+    const { sessionId } = await h.call("session.create", { cwd: env.cwd });
+    const titleRecs = () => readRecords(listSessions(env.dataDir)[0]!.file).filter((r) => r.type === "session.title");
+    const ends = () => h.notes.filter((n) => n.method === "event" && n.params.type === "turn.end").length;
+    for (const [i, input] of ["first ask", "second ask", "third ask"].entries()) { await h.call("turn.start", { sessionId, input }); await h.waitFor(() => ends() === i + 1); if (i < 2) await h.waitFor(() => titleRecs().length === i + 1); else await new Promise((r) => setTimeout(r, 100)); }
+    const recs = titleRecs();
+    expect(recs.length).toBe(2); expect(recs.every((r) => (r.data as any).error?.includes("503"))).toBe(true);
+    expect(listSessions(env.dataDir)[0]!.title).toBe("first ask");
+  });
+  test("a project cannot choose the naming model", async () => {
+    const env = makeEnv(); const h = makeHub(env, []);
+    await expect(h.call("settings.update", { scope: "project", cwd: env.cwd, patch: { titleModel: { provider: "x", model: "y" } } })).rejects.toThrow(/may not set titleModel/);
+  });
+  test("settings report what Auto would use", async () => {
+    const env = makeEnv(); const h = makeHub(env, []); const r = await h.call("settings.get", {});
+    expect(r.effective.titleModel).toBeNull(); expect(r.titleAuto === null || typeof r.titleAuto.model === "string").toBe(true);
   });
 });

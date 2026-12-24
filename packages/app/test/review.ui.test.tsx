@@ -92,8 +92,8 @@ describe("settings pages", () => {
     fireEvent.click(screen.getByText("Permissions", { selector: ".srail span" })); await screen.findByLabelText("Default mode"); expect(screen.queryByTestId("appearance")).toBeNull();
     fireEvent.click(screen.getByText("Data", { selector: ".srail span" })); expect(screen.getByText(/live in/)).toBeTruthy(); expect(screen.queryByLabelText("Default mode")).toBeNull();
   });
-  test("the provider page is three cards: provider with its key state, the key with its actions, and the model", async () => {
+  test("the provider page is four cards: provider with its key state, the key with its actions, the model, and chat naming", async () => {
     render(<Settings store={mk()} part="settings" />); await screen.findByText("key saved", { selector: ".pill" });
-    expect(document.querySelectorAll(".scard")).toHaveLength(3); expect(screen.getByTestId("key-status").textContent).toMatch(/ends in _AAA/); expect(screen.getByText("Remove key")).toBeTruthy();
+    expect(document.querySelectorAll(".scard")).toHaveLength(4); expect(screen.getByTestId("key-status").textContent).toMatch(/ends in _AAA/); expect(screen.getByText("Remove key")).toBeTruthy();
   });
 });

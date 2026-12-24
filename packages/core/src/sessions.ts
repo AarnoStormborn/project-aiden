@@ -14,17 +14,18 @@ export function summarize(records: Envelope[], file: string, projectId: string):
   const start = records.find((r) => r.type === "session.start");
   const turns = records.filter((r) => r.type === "turn.start");
   const lastEnd = [...records].reverse().find((r) => r.type === "turn.end");
-  let cost = 0, errors = 0, model: string | undefined;
+  let cost = 0, errors = 0, model: string | undefined, named: string | undefined;
   for (const r of records) {
     const d = r.data as Record<string, any>;
     if (r.type === "llm.end") cost += d.cost?.total ?? 0;
+    else if (r.type === "session.title") { cost += typeof d.cost === "number" ? d.cost : 0; if (typeof d.title === "string" && d.title) named = d.title; }
     else if (r.type === "llm.start" && !model) model = d.model;
     else if ((r.type === "tool.end" && d.error) || (r.type === "llm.error" && !d.willRetry)) errors++;
   }
   const lastTurnOpen = turns.length > 0 && (!lastEnd || (lastEnd.turn_id !== turns.at(-1)!.turn_id));
   const s = start?.data as Record<string, any> | undefined;
   return {
-    id: first.session_id, projectId, file, cwd: s?.cwd ?? "", title: String((turns[0]?.data as any)?.input ?? "(no messages yet)").replace(/\s+/g, " ").trim().slice(0, 120),
+    id: first.session_id, projectId, file, cwd: s?.cwd ?? "", title: named ?? String((turns[0]?.data as any)?.input ?? "(no messages yet)").replace(/\s+/g, " ").trim().slice(0, 120),
     ...(model ? { model } : {}), ...(s?.source ? { source: s.source } : {}),
     started: first.ts, updated: records.at(-1)!.ts, turns: turns.length, costUsd: cost, errors,
     status: lastTurnOpen ? "open" : ((lastEnd?.data as any)?.status ?? "open"),

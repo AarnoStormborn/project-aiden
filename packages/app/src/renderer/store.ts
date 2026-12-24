@@ -104,7 +104,7 @@ export class Store {
     } else if (method === "state") this.set((s) => ({ states: { ...s.states, [p.sessionId]: p } }));
     else if (method === "approval.request") { this.set((s) => ({ approvals: [...s.approvals.filter((a) => a.callId !== p.callId), p] })); (globalThis as any).aiden?.notify?.("Aiden needs your approval", p.summary); }
     else if (method === "approval.resolved") this.set((s) => ({ approvals: s.approvals.filter((a) => a.callId !== p.callId) }));
-    else if (method === "session.created" || method === "session.deleted") this.refreshQuietly();
+    else if (method === "session.created" || method === "session.deleted" || method === "session.titled") this.refreshQuietly();
     else if (method === "error") this.error(p.message);
   }
 

@@ -89,6 +89,10 @@ export const recordData = {
     targetSeq: z.number().int().nonnegative().optional(), note: z.string().optional(),
     path: z.string().optional(), line: z.number().int().positive().optional(), batchId: z.string().optional(),
   }),
+  // Added after format v1 was frozen: the name a small model gave the session. The latest one with a `title` wins; a record with only `error` says the attempt failed.
+  "session.title": z.object({
+    title: z.string().optional(), provider: z.string(), model: z.string(), auto: z.boolean(), cost: z.number().nonnegative().optional(), error: z.string().optional(),
+  }),
 } as const;
 
 export type RecordType = keyof typeof recordData;

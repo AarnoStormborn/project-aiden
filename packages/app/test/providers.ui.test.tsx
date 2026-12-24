@@ -15,14 +15,15 @@ const models: Record<string, any[]> = {
 /** A fake core that keeps its own key state, so the page is tested against what a real core would answer. */
 function setup(over: Record<string, (p: any) => any> = {}) {
   const state: Record<string, { source: "stored" | "env" | "none"; hint?: string }> = { anthropic: { source: "env" }, openai: { source: "none" } };
-  const calls: [string, any][] = [];
+  const calls: [string, any][] = []; const naming: { chosen: { provider: string; model: string } | null } = { chosen: null };
   const handlers: Record<string, (p: any) => any> = {
     "providers.list": () => ({ providers: [{ id: "anthropic", name: "Anthropic", models: 2, ...state.anthropic }, { id: "openai", name: "OpenAI", models: 2, ...state.openai }] }),
     "models.list": (p) => ({ provider: p.provider, models: models[p.provider] ?? [] }),
     "auth.set": (p) => { state[p.provider] = { source: "stored", hint: p.key.slice(-4) }; return null; },
     "auth.remove": (p) => { const had = state[p.provider]?.source === "stored"; state[p.provider] = { source: "none" }; return { removed: had }; },
     "auth.test": (p) => ({ ok: true, model: p.model ?? "cheapest" }),
-    "settings.update": () => ({}),
+    "settings.get": () => ({ effective: { titleModel: naming.chosen }, titleAuto: { provider: "anthropic", model: "claude-haiku-5-5", name: "Claude Haiku 5.5", inputPerMTok: 1, outputPerMTok: 5 } }),
+    "settings.update": (p) => { if ("titleModel" in p.patch) naming.chosen = p.patch.titleModel; return {}; },
     "hello": () => ({ protocol: 1, platform: "x", hasKey: true, defaults: { provider: "anthropic", model: "claude-haiku-5-5", mode: "workspace" } }),
     "project.list": () => ({ projects: [] }), "session.list": () => ({ sessions: [] }), "approval.pending": () => ({ requests: [] }),
     ...over,
@@ -89,5 +90,26 @@ describe("provider, key and model", () => {
     const { store } = setup({ "models.list": (p) => ({ provider: p.provider, models: p.provider === "anthropic" ? many : [] }) });
     render(<ProviderSection store={store} />); const f = await screen.findByLabelText("Filter models");
     fireEvent.change(f, { target: { value: "model-5" } }); await waitFor(() => expect(Array.from((screen.getByLabelText("Model") as HTMLSelectElement).options).filter((o) => o.value).length).toBe(11)); // model-5 and model-50..59
+  });
+});
+
+describe("chat naming model", () => {
+  test("Auto names the cheapest model it will use, with its price", async () => {
+    const { store } = setup(); render(<ProviderSection store={store} />);
+    await waitFor(() => expect(screen.getByTestId("naming-auto").textContent).toMatch(/Claude Haiku 5\.5.*\$1\/\$5 per M/));
+    expect(screen.getByRole("button", { name: "Auto" }).getAttribute("aria-pressed")).toBe("true");
+  });
+  test("choosing a model of another provider saves provider and model together, and Auto clears it", async () => {
+    const { store, calls } = setup(); render(<ProviderSection store={store} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choose a model" }).hasAttribute("disabled")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Choose a model" }));
+    await waitFor(() => expect(screen.getByLabelText("Naming model")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Naming provider"), { target: { value: "openai" } });
+    await waitFor(() => expect(screen.getByText(/gpt-4\.1-mini/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Naming model"), { target: { value: "gpt-4.1-mini" } });
+    await waitFor(() => expect(calls.some(([m, p]) => m === "settings.update" && p.patch.titleModel?.model === "gpt-4.1-mini" && p.patch.titleModel?.provider === "openai")).toBe(true));
+    await waitFor(() => expect(screen.getByText(/There is no key for openai/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    await waitFor(() => expect(calls.some(([m, p]) => m === "settings.update" && p.patch.titleModel === null)).toBe(true));
   });
 });

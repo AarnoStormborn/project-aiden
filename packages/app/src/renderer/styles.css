@@ -113,7 +113,7 @@ button.nv-item:hover, button.nv-toggle:hover { background: var(--code); border: 
 .nv-head { display: flex; align-items: center; padding: 10px 8px 2px; } .nv-head .nv-toggle { color: var(--muted); font-size: 13px; padding: 5px 10px; } .nv-head .plus { padding: 4px 8px; }
 .projname { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--muted); align-items: center; padding: 8px 14px 2px 18px; } .projname .pn { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .nv-extras { border-top: 1px solid var(--line); padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 1px; } .nv-extras .nv-toggle { color: var(--muted); font-size: 13px; padding: 5px 10px; }
-.sess { padding-left: 18px; border-radius: 8px; margin: 0 8px; width: calc(100% - 16px); }
+.sess { padding-top: 10px; padding-bottom: 10px; padding-left: 18px; border-radius: 8px; margin: 0 8px; width: calc(100% - 16px); }
 
 /* ---- identity: violet-on-ink by default, squarer shapes, accent used for the things you act on ---- */
 :root { --m-ask: var(--info); --r: 10px; }
@@ -187,7 +187,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px 12px; min-height: 40px; }
 .brand .brandmark { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; padding: 4px 6px; margin-left: -6px; color: var(--text); border-radius: 8px; justify-content: flex-start; }
 .brand .brandmark:hover:not(:disabled) { border: 0; background: var(--accent-soft); }
-.brand .mark { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.brand .mark { width: 20px; height: 20px; color: var(--text); flex: none; }
 .brand .word { font-family: var(--font-display, "Instrument Serif", serif); font-size: 20px; font-weight: 500; letter-spacing: -.01em; line-height: 1; }
 .conn { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); } .conn.up { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); } .conn.down { background: transparent; border: 2px solid var(--err); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .conn.down { animation: none; } }

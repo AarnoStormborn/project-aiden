@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ago, base, money } from "./format.ts";
+import { ago, base } from "./format.ts";
 import { type SessionRow, type Store, useStore } from "./store.ts";
 
 
@@ -39,7 +39,7 @@ export function Sidebar({ store }: { store: Store }) {
     <nav className={`sidebar ${sidebarOpen ? "" : "shut"}`} aria-label="Sessions" hidden={!sidebarOpen}>
       <div className="brand">
         <button className="brandmark" onClick={() => store.newSession()} aria-label="Aiden, new session" title="New session">
-          <svg viewBox="0 0 16 16" className="mark" aria-hidden="true"><path d="M3 1.5h6.2L14.5 6.8V13a1.5 1.5 0 01-1.5 1.5H3A1.5 1.5 0 011.5 13V3A1.5 1.5 0 013 1.5z" fill="currentColor" /></svg><span className="word">aiden</span></button>
+          <svg viewBox="0 0 64 64" className="mark" aria-hidden="true"><path d="M10 54L32 9l22 45" fill="none" stroke="currentColor" strokeWidth="9.5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="32" cy="42" r="6" fill="var(--accent)" /></svg><span className="word">aiden</span></button>
         <span className={`conn ${connected ? "up" : "down"}`} role="status" aria-label={connected ? "Connected to the core" : "Disconnected from the core"} title={connected ? "Connected to the core" : "Disconnected. Reconnecting…"} />
         <button className="link plus" aria-label="Hide the sidebar" title="Hide the sidebar (Ctrl/Cmd+B)" onClick={() => store.set({ sidebarOpen: false })}><Ic n="panel" /></button>
       </div>
@@ -58,7 +58,7 @@ export function Sidebar({ store }: { store: Store }) {
             {rows.length === 0 && <div className="meta pad nosess">No sessions yet <button className="link" onClick={() => void store.rpc.call("project.forget", { cwd }).then(() => store.refreshSessions())} title="Remove this folder from the list (nothing is deleted)">Remove</button></div>}
             {rows.map((s) => (
               <button key={s.id} className={`sess ${s.id === currentId && view === "chat" ? "current" : ""}`} onClick={() => void store.open(s.id)} data-testid="session-row" title={s.title}>
-                {dot(s)}<span className="stitle">{s.title}</span><span className="smeta">{ago(s.updated)} · {money(s.costUsd)}</span>
+                {dot(s)}<span className="stitle">{s.title}</span><span className="smeta">{ago(s.updated)}</span>
               </button>
             ))}
           </div>

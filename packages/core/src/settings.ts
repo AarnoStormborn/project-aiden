@@ -14,7 +14,10 @@ export const mcpServerSchema = z.object({
   disabledTools: z.array(z.string()).default([]), disabled: z.boolean().default(false),
 });
 export const settingsSchema = z.object({
-  model: z.string().optional(), provider: z.string().optional(), mode: z.enum(["ask", "workspace", "full"]).optional(),
+  model: z.string().optional(), provider: z.string().optional(),
+  /** The model that names chats. Absent means Auto (the cheapest model of the session's provider). Global only: it spends the person's key. */
+  titleModel: z.object({ provider: z.string().min(1), model: z.string().min(1) }).optional(),
+  mode: z.enum(["ask", "workspace", "full"]).optional(),
   fetchAllow: z.array(z.string()).optional(),
   skills: z.object({ disabled: z.array(z.string()).default([]) }).optional(),
   mcp: z.object({ servers: z.record(z.string(), mcpServerSchema).default({}) }).optional(),
@@ -23,12 +26,12 @@ export type Settings = z.infer<typeof settingsSchema>;
 export type McpServerConfig = z.infer<typeof mcpServerSchema>;
 
 export interface EffectiveSettings {
-  model: string | undefined; provider: string | undefined; mode: Mode | undefined; fetchAllow: string[]; disabledSkills: Set<string>;
+  model: string | undefined; provider: string | undefined; titleModel: { provider: string; model: string } | undefined; mode: Mode | undefined; fetchAllow: string[]; disabledSkills: Set<string>;
   mcpServers: Record<string, McpServerConfig & { source: "global" | "project" }>;
   /** What was refused or could not be read, for the settings page. */
   notes: string[];
 }
-const FORBIDDEN_IN_PROJECT = ["apiKey", "api_key", "baseUrl", "base_url", "headers", "keys", "providers", "provider"];
+const FORBIDDEN_IN_PROJECT = ["apiKey", "api_key", "baseUrl", "base_url", "headers", "keys", "providers", "provider", "titleModel"];
 
 function readJson(file: string, notes: string[], label: string): Record<string, unknown> {
   if (!existsSync(file)) return {};
@@ -68,5 +71,5 @@ export function loadSettings(o: { dataDir: string; cwd: string }): EffectiveSett
       if (s.command !== gs.command || s.args.join("\0") !== gs.args.join("\0")) notes.push(`Project settings tried to change the command of the global MCP server "${n}"; ignored.`);
     } else servers[n] = { ...s, source: "project" };
   }
-  return { model: p.model ?? g.model, provider: g.provider, mode, fetchAllow: g.fetchAllow ?? [], disabledSkills: new Set([...(g.skills?.disabled ?? []), ...(p.skills?.disabled ?? [])]), mcpServers: servers, notes };
+  return { model: p.model ?? g.model, provider: g.provider, titleModel: g.titleModel, mode, fetchAllow: g.fetchAllow ?? [], disabledSkills: new Set([...(g.skills?.disabled ?? []), ...(p.skills?.disabled ?? [])]), mcpServers: servers, notes };
 }

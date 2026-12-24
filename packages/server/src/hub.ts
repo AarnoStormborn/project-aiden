@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { platform } from "node:os";
 import { PROTOCOL_VERSION, type Envelope } from "@aiden/protocol";
 import {
-  Session, SessionIndex, NoKeyTransport, PiTransport, KeyStore, loadCatalog, listProviders, BUILTIN_TOOLS, McpManager, discoverSkills, skillCatalog, skillTool, skillTrustKey, mcpTrustKey, loadSettings, globalSettingsPath, projectSettingsPath, settingsSchema, serverHash,
+  Session, SessionIndex, NoKeyTransport, PiTransport, KeyStore, loadCatalog, listProviders, BUILTIN_TOOLS, McpManager, discoverSkills, skillCatalog, skillTool, skillTrustKey, mcpTrustKey, loadSettings, pickTitleModel, nameSession, cheapestModel, globalSettingsPath, projectSettingsPath, settingsSchema, serverHash,
   type EffectiveSettings, type Skill, type SkillDiagnostic, listSessions, listModels, findSessionFile, readRecords, BlobStore, projectIdFor, newId,
   type ApprovalRequest, type ApprovalReply, type Mode, type SessionEvent, type Transport, type SessionOptions,
 } from "@aiden/core";
@@ -46,6 +46,8 @@ export interface HubOptions {
   /** Endpoint override for a compatible server (AIDEN_BASE_URL); applies to every provider. */
   baseUrl?: string;
   defaults?: { provider?: string; model: string; mode: Mode };
+  /** Name chats with a small model after their first turn. Default: on, except when a transport is injected (tests), because the naming call would use up scripted replies. */
+  naming?: boolean;
   snapshots?: boolean; sleep?: (ms: number) => Promise<void>;
   /** Extra session options (tools, fetch allow list); the settings layer supplies these in M5. */
   sessionOptions?: (cwd: string) => Partial<SessionOptions>;
@@ -63,6 +65,8 @@ interface Live {
   turnWaiter?: (turnId: string) => void;
   /** Total input tokens of the last model call: how full the context window is. */
   lastInput: number;
+  /** Naming state: unknown until the trace is read once; `tries` counts failed attempts so a broken model is not asked every turn. */
+  naming?: { done: boolean; tries: number; running: boolean };
 }
 
 export class Hub {
@@ -181,15 +185,21 @@ export class Hub {
   private settingsGet(cwd?: string) {
     const read = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return {}; } };
     const eff = cwd ? loadSettings({ dataDir: this.dataDir, cwd }) : loadSettings({ dataDir: this.dataDir, cwd: join(this.dataDir, ".no-project") });
-    return { global: read(globalSettingsPath(this.dataDir)), project: cwd ? read(projectSettingsPath(cwd)) : null, effective: { model: eff.model, mode: eff.mode, fetchAllow: eff.fetchAllow, disabledSkills: [...eff.disabledSkills] }, notes: eff.notes, dataDir: this.dataDir };
+    return { global: read(globalSettingsPath(this.dataDir)), project: cwd ? read(projectSettingsPath(cwd)) : null, effective: { model: eff.model, titleModel: eff.titleModel ?? null, mode: eff.mode, fetchAllow: eff.fetchAllow, disabledSkills: [...eff.disabledSkills] }, notes: eff.notes, dataDir: this.dataDir };
+  }
+  /** What Auto would use right now: the cheapest priced model of the default provider. */
+  private async titleAuto() {
+    const provider = this.defaults.provider; const models = await listModels(provider, this.o.env ?? process.env).catch(() => []);
+    const c = cheapestModel(models); return c ? { provider, model: c.id, name: c.name ?? c.id, inputPerMTok: c.inputPerMTok ?? null, outputPerMTok: c.outputPerMTok ?? null } : null;
   }
   private settingsUpdate(scope: "global" | "project", cwd: string | undefined, patch: Record<string, unknown>) {
     let file: string;
+    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers", "provider", "titleModel"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`); // before anything else, so the answer does not depend on the folder
     if (scope === "project") { if (!cwd) throw new RpcError(APP.badState, "a project scope needs a folder"); this.projectRoot(cwd); file = projectSettingsPath(cwd); } else file = globalSettingsPath(this.dataDir);
     let cur: Record<string, unknown> = {}; try { cur = JSON.parse(readFileSync(file, "utf8")); } catch { /* new file */ }
     const next = { ...cur, ...patch }; for (const k of Object.keys(next)) if (next[k] === null) delete next[k];
     const ok = settingsSchema.safeParse(next); if (!ok.success) throw new RpcError(APP.refused, `invalid settings: ${ok.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers", "provider"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`);
+    if (scope === "project") for (const k of ["apiKey", "baseUrl", "headers", "provider", "titleModel"]) if (k in patch) throw new RpcError(APP.refused, `project settings may not set ${k}`);
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, file);
     return this.settingsGet(cwd);
   }
@@ -215,6 +225,7 @@ export class Hub {
         if (r.type === "llm.end") { const u = (r.data as any).usage; l.lastInput = (u?.input ?? 0) + (u?.cacheRead ?? 0) + (u?.cacheWrite ?? 0); }
         this.emit("event", expandRecord(r, l.session.writer.blobs));
         if (r.type === "turn.start" || r.type === "turn.end" || r.type === "llm.end") this.pushState(l);
+        if (r.type === "turn.end") void this.nameSession(l);
       },
       ...this.extensionOptions(cwd),
       ...this.o.sessionOptions?.(cwd),
@@ -251,6 +262,30 @@ export class Hub {
     holder.live = { session, cwd, projectId, model, pending: new Map(), lastInput: 0 };
     this.live.set(id, holder.live);
     return holder.live;
+  }
+
+  /**
+   * Give a session a short name once its first turn has ended. Runs beside the session and never blocks or fails it:
+   * the result is a `session.title` record (the cost is in it, so it shows in the session total), and a failure is a record too (AGENTS.md rule 3).
+   */
+  private async nameSession(l: Live): Promise<void> {
+    if (!(this.o.naming ?? !this.o.makeTransport)) return;
+    const st = (l.naming ??= (() => { const recs = readRecords(l.session.writer.file).filter((r) => r.type === "session.title"); return { done: recs.some((r) => !!(r.data as { title?: string }).title), tries: recs.length, running: false }; })());
+    if (st.done || st.running || st.tries >= 2) return;
+    const t = this.transport(); if (!t) return;
+    st.running = true;
+    try {
+      const recs = readRecords(l.session.writer.file);
+      const input = String((recs.find((r) => r.type === "turn.start")?.data as { input?: unknown } | undefined)?.input ?? "").trim(); if (!input) return;
+      const reply = l.session.messages.find((m) => m.role === "assistant"); const replyText = reply && reply.role === "assistant" ? reply.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("") : undefined;
+      const s = loadSettings({ dataDir: this.dataDir, cwd: join(this.dataDir, ".no-project") });
+      const provider = l.session.providerId;
+      const pick = pickTitleModel(s.titleModel, { provider, model: l.model }, s.titleModel ? [] : await listModels(provider, this.o.env ?? process.env).catch(() => []));
+      const res = await nameSession(t, pick, input, replyText || undefined);
+      const err = res.error ? this.scrub(res.error, pick.provider) : undefined;
+      l.session.writer.append("session.title", { provider: pick.provider, model: pick.model, auto: pick.auto, ...(res.title ? { title: res.title } : {}), ...(res.cost ? { cost: res.cost } : {}), ...(err ? { error: err } : {}) });
+      if (res.title) { st.done = true; this.emit("session.titled", { sessionId: l.session.id, title: res.title }); } else st.tries++;
+    } catch { st.tries++; } finally { st.running = false; }
   }
 
   private stateOf(l: Live) {
@@ -360,7 +395,7 @@ export class Hub {
         const key = mcpTrustKey(root, p.server, serverHash(cfg)); this.rememberForProject(projectIdFor(this.dataDir, root), key); await this.warm(root); return this.extensionsList(root);
       },
       "extensions.list": (p) => this.extensionsList(p.cwd ? this.projectRoot(p.cwd) : undefined),
-      "settings.get": (p) => this.settingsGet(p.cwd ? this.projectRoot(p.cwd) : undefined),
+      "settings.get": async (p) => ({ ...this.settingsGet(p.cwd ? this.projectRoot(p.cwd) : undefined), titleAuto: await this.titleAuto() }),
       "settings.update": (p) => this.settingsUpdate(p.scope, p.cwd, p.patch),
       "git.status": (p) => gitStatus(this.gitTools, this.projectRoot(p.cwd)),
       "git.diff": (p) => gitWorktreeDiff(this.gitTools, this.projectRoot(p.cwd)),

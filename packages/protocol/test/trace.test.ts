@@ -30,7 +30,7 @@ test("a record whose data breaks its schema is refused", () => {
 });
 
 test("every record type listed in spec 02 section 4 has a schema", () => {
-  const spec = ["session.start","session.meta","context.set","turn.start","turn.end","llm.start","llm.end","llm.error","tool.start","tool.end","approval","file.change","snapshot","context.compact","notice","extension.effect","learning.injected","learning.opened","agent.spawn","agent.end","command","diagnostic","mark"]; // mark added at M3 (additive, spec 02 section 8)
+  const spec = ["session.start","session.meta","context.set","turn.start","turn.end","llm.start","llm.end","llm.error","tool.start","tool.end","approval","file.change","snapshot","context.compact","notice","session.title","extension.effect","learning.injected","learning.opened","agent.spawn","agent.end","command","diagnostic","mark"]; // mark added at M3 (additive, spec 02 section 8)
   expect(Object.keys(recordData).sort()).toEqual([...spec].sort());
 });
 
