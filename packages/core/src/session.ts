@@ -231,6 +231,7 @@ export class Session {
       const before = this.snap?.take();
       this.rec("turn.start", { input, messageRef: this.blobOf(user) }, { turnId });
       if (before) this.rec("snapshot", { tree: before }, { turnId });
+      else if (this.snap) this.rec("diagnostic", { level: "warn", code: "snapshot-skipped", message: `no workspace snapshot at the start of this turn: ${this.snap.lastError ?? "unknown reason"}` }, { turnId });
 
       for (;;) {
         if (this.abort.signal.aborted) { status = "interrupted"; stopReason = "interrupt"; break; }
@@ -276,6 +277,7 @@ export class Session {
       await this.closeOpenCalls(turnId);
       const after = this.snap?.take();
       if (after) this.rec("snapshot", { tree: after }, { turnId });
+      else if (this.snap) this.rec("diagnostic", { level: "warn", code: "snapshot-skipped", message: `no workspace snapshot at the end of this turn: ${this.snap.lastError ?? "unknown reason"}` }, { turnId });
       this.rec("turn.end", { status, stopReason, ...(message ? { message } : {}), ...(after ? { snapshotAfter: after } : {}) }, { turnId });
       this.busy = false;
     }
